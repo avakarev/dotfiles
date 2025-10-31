@@ -12,7 +12,7 @@ alias lt='ls -Alhtr'
 alias lh='fn_lh(){ ls -lAp $1 | awk '\''{print $9" "$10" "$11}'\'' | egrep "^\."; }; fn_lh'
 # Lists the size of all the folders
 alias ldu='du -cks * | sort -rn | head -15'
-alias lsk='dpkg --list | egrep -i --color "linux-image|linux-headers|linux-modules|linux-tools"'
+alias lsk='dpkg --list | egrep -i --color "linux-image|linux-headers|linux-modules|linux-tools|linux-hwe"'
 
 alias c="clear"
 alias cp="cp -i"
@@ -92,8 +92,8 @@ alias urldecode='xargs -0 python -c "import sys, urllib as ul; print ul.unquote_
 alias urlencode='xargs -0 python -c "import sys, urllib as ul; print ul.quote_plus(sys.argv[1])"'
 
 # youtube-dl
-alias youtube-dl-mp3="youtube-dl -f bestaudio --extract-audio --audio-format mp3 --audio-quality 0 --output \"%(title)s.%(ext)s\""
-alias youtube-dl-mp4="youtube-dl -f 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/mp4'"
+alias youtube-dl-mp3="yt-dlp -f bestaudio --extract-audio --audio-format mp3 --audio-quality 0 --output \"%(title)s.%(ext)s\""
+alias youtube-dl-mp4="yt-dlp -f 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/mp4'"
 
 # Terraform
 alias tf="terraform"
