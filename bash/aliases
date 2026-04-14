@@ -39,7 +39,9 @@ function ff() {
         -not -path "./.git/*"\
         -not -path "./tmp/*"\
         -not -path "./node_modules/*"\
-        -not -path "./bower_components/*"
+        -not -path "./ui/node_modules/*"\
+        -not -path "./dist/*"\
+        -not -path "./ui/dist/*"
 }
 
 function fff() {
