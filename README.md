@@ -12,4 +12,4 @@ Make sym-links to home directory:
 
 Set default shell to zsh:
 
-    chsh -s $(shell which zsh)
+    chsh -s $(which zsh)
