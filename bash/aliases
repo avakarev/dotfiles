@@ -78,8 +78,7 @@ alias npmb="npm run build"
 alias npmt="npm run test"
 
 # Go
-# requires `go install github.com/psampaz/go-mod-outdated@v0.8.0`
-alias gout="go list -u -m -json all | go-mod-outdated -update -direct"
+alias gout="go list -u -m -f '{{if and .Update (not .Indirect)}}{{.Path}}: {{.Version}} => {{.Update.Version}}{{end}}' all"
 alias gotidy="rm -rf go.sum && go mod tidy -v"
 
 # Elixir & Erlang
