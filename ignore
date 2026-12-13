@@ -1,5 +1,7 @@
 vendor/
 node_modules/
+.cache/
+.git/
 yarn.lock
 package-lock.json
 *.test.ts.snap
