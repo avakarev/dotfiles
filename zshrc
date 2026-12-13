@@ -2,10 +2,19 @@
 
 # Check the default zshrc template at ~/.zsh/ohmyzsh/templates/zshrc.zsh-template
 
-# Enable auto completion. You may have to force rebuild zcompdump: `rm -f ~/.zcompdump; compinit`
-autoload -Uz compinit
-compinit
-fpath=($HOME/.zsh/completions/src $fpath)
+# Completion search path. oh-my-zsh runs compinit, so fpath must be complete
+# before it's sourced. Homebrew's site-functions are added here because
+# `brew shellenv` (in ~/.bash/exports) only runs after oh-my-zsh.
+# oh-my-zsh rebuilds its dump ($ZSH_CACHE_DIR/.zcompdump-*) when fpath changes.
+typeset -U fpath
+for dir in \
+  /opt/homebrew/share/zsh/site-functions \
+  /home/linuxbrew/.linuxbrew/share/zsh/site-functions \
+  $HOME/.zsh/completions/src
+do
+  [[ -d $dir ]] && fpath=($dir $fpath)
+done
+unset dir
 
 # Path to your oh-my-zsh installation
 export ZSH=$HOME/.zsh/ohmyzsh
