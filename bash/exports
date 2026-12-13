@@ -21,8 +21,13 @@ if [ -d $HOME/go ]; then
     export PATH=$PATH:$HOME/go/bin
 fi
 
+if [ -d $HOME/.cargo ]; then
+    export PATH=$PATH:$HOME/.cargo/bin
+fi
+
 # Disable Homebrew analytics
 export HOMEBREW_NO_ANALYTICS=1
+
 case "$(uname -s)" in
     Linux*)
         if [ -d /home/linuxbrew ]; then
