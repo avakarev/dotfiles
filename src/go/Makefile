@@ -10,7 +10,7 @@ cmds:
 
 build-%:
 	@echo ">> Building $*"
-	@go build -o ../../bash/scripts/$* ./cmd/$*
+	@go build -o ../../bin/$* ./cmd/$*
 
 build: $(BUILD_TARGETS)
 .PHONY: build

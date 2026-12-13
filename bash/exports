@@ -4,7 +4,7 @@ export LANG=en_US.UTF-8
 export EDITOR='vim'
 export SVN_EDITOR='vim'
 
-PATH=/usr/local/bin:/usr/local/sbin:$PATH:$HOME/.bash/scripts
+PATH=/usr/local/bin:/usr/local/sbin:$PATH:$HOME/.bin:$HOME/.bash/scripts
 export PATH
 
 # Don’t clear the screen after quitting a manual page

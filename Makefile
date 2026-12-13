@@ -11,6 +11,7 @@ LINKS = \
 	bashrc \
 	bash_profile \
 	bash \
+	bin \
 	tmux.conf
 
 link: $(addprefix ~/.,$(LINKS))
