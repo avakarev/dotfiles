@@ -23,7 +23,7 @@ alias h="history"
 alias md="mkdir -p"
 alias up="source ~/.bash_profile"
 alias tmux="TERM=screen-256color-bce tmux"
-alias ag="ag --ignore-case --skip-vcs-ignores --path-to-ignore ~/.ignore"
+alias rg="rg --ignore-case"
 
 function cdh() {
     cd "$HOME/$1"
@@ -52,30 +52,10 @@ function fff() {
 alias topcpu="top -o cpu" # cpu
 alias topmem="top -o mem" # memory
 
-# View HTTP traffic
-alias sniff="sudo ngrep -d 'en1' -q -t -W 'byline' '^(GET|POST) ' 'tcp and port 80'"
-alias sniffws="sudo ngrep -d 'en1' -q -t -W 'byline' '^(GET|POST) ' 'tcp and port 8091'"
-alias httpdump="sudo tcpdump -i en1 -n -s 0 -w - | grep -a -o -E \"Host\: .*|GET \/.*\""
-
 # Vim
 alias vi="vim"
 alias view="vim -u $HOME/.vimpagerrc"
 alias vmore="vim -u $HOME/.vimpagerrc -"
-alias vimr="open -a vimr"
-
-# Node.js
-alias jest="node_modules/jest/bin/jest.js"
-alias babel="node_modules/@babel/node/bin/babel-node.js"
-alias eslint="node_modules/eslint/bin/eslint.js --ignore-path .gitignore"
-alias tslint="node_modules/tslint/bin/tslint -t codeFrame"
-alias tsc="node_modules/typescript/bin/tsc"
-alias tsn="node_modules/ts-node/dist/bin.js"
-alias npmo="npm outdated"
-alias npml="npm run lint"
-alias npmlf="npm run lint:fix"
-alias npmc="npm run compile"
-alias npmb="npm run build"
-alias npmt="npm run test"
 
 # Go
 alias gout="go list -u -m -f '{{if and .Update (not .Indirect)}}{{.Path}}: {{.Version}} => {{.Update.Version}}{{end}}' all"
@@ -86,11 +66,6 @@ alias iex="rlwrap -a -A iex"
 
 alias tree="tree -F -I '.git|.svn|.hg'"
 # tree -I 'test*|docs|bin|lib'
-
-# python
-alias autopep8="autopep8 --in-place --aggressive --aggressive"
-alias urldecode='xargs -0 python -c "import sys, urllib as ul; print ul.unquote_plus(sys.argv[1])"'
-alias urlencode='xargs -0 python -c "import sys, urllib as ul; print ul.quote_plus(sys.argv[1])"'
 
 # youtube-dl
 alias youtube-dl-mp3="yt-dlp -f bestaudio --extract-audio --audio-format mp3 --audio-quality 0 --output \"%(title)s.%(ext)s\""
