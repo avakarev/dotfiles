@@ -1,5 +1,8 @@
 # avakarev's dotfiles and other configuration files
 
+Works on macOS and Linux (desktop or headless), with either zsh or bash as the
+login shell. Homebrew is used when present but isn't required.
+
 ## Installation
 
 Download components included as git submodules:
@@ -10,6 +13,10 @@ Make sym-links to home directory:
 
     make link
 
-Set default shell to zsh:
+Set default shell to zsh (optional, bash works too):
 
     chsh -s $(which zsh)
+
+Build the Go helpers into `bin/` (linked as `~/.bin`, which is on `PATH`):
+
+    make -C src
