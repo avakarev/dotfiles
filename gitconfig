@@ -7,7 +7,6 @@
     ci = commit
     cm = commit -m
     co = checkout
-    dc = diff --cached
     df = diff
     ds = diff --staged
     dst = diff --stat -r
@@ -32,15 +31,8 @@
     uc = reset --soft HEAD^ # retains commit as staged
     what = show -s --pretty='tformat:%h (%s, %ad)' --date=short
     who = shortlog -s --
-[color]
-    diff = auto
-    status = auto
-    branch = auto
-    interactive = auto
-    ui = auto
-[color "diff"]
-    old = red
-    new = green
+[branch]
+    sort = -committerdate # most recently committed first
 [color "branch"]
     current = blue reverse
     local = green
@@ -53,17 +45,29 @@
     editor = vim -u NONE
     excludesfile = ~/.gitignore-global
     attributesfile = ~/.gitattributes-global
+[diff]
+    algorithm = histogram # more readable hunks than the default myers
+    colorMoved = default  # moved lines in their own color, not as -/+
 [diff "sopsdiffer"]
     textconv = sops -d
+[fetch]
+    prune = true # drop remote-tracking branches deleted on the remote
 [init]
     defaultBranch = main
 [merge]
     tool = vimdiff
+    conflictStyle = zdiff3 # also show the common ancestor in conflicts
 [pull]
     ff = only
 [push]
-    default = simple
     autoSetupRemote = true
+[rebase]
+    autoStash = true  # stash and reapply local changes around a rebase
+    updateRefs = true # move branches stacked on the rebased one too
+[rerere]
+    enabled = true # remember conflict resolutions and reuse them
+[tag]
+    sort = version:refname # v1.10 after v1.9
 [user]
     name = Andrii Vakarev
     email = avakarev@gmail.com
