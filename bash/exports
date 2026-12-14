@@ -33,18 +33,18 @@ fi
 # Disable Homebrew analytics
 export HOMEBREW_NO_ANALYTICS=1
 
-case "$(uname -s)" in
-    Linux*)
-        if [ -d /home/linuxbrew ]; then
-            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-        fi
-        ;;
-    Darwin*)
-        if [ -d /opt/homebrew ]; then
-            eval "$(/opt/homebrew/bin/brew shellenv)"
-        fi
-        ;;
+# $OSTYPE is set by both bash and zsh (e.g. darwin25, linux-gnu), so no
+# need to run uname. Check the brew binary itself rather than its directory:
+# a leftover or half-removed install would otherwise fail on every start.
+case "$OSTYPE" in
+    linux*) _brew=/home/linuxbrew/.linuxbrew/bin/brew ;;
+    darwin*) _brew=/opt/homebrew/bin/brew ;;
+    *) _brew= ;;
 esac
+if [ -n "$_brew" ] && [ -x "$_brew" ]; then
+    eval "$("$_brew" shellenv)"
+fi
+unset _brew
 
 # nvm: default Node version on PATH, nvm itself loaded on first use
 if [ -r "$HOME/.bash/exports.d/nvm" ]; then
