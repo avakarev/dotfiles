@@ -27,7 +27,10 @@
     sp = submodule update --remote
     st = status -sbu
     su = submodule update --init
-    tl = for-each-ref --sort=-creatordate --format=\"%(refname:short) - %(creatordate:relative)\" refs/tags
+    # Tags newest first, in the pager. The creator is the tagger of an
+    # annotated tag, or the committer of the commit a lightweight tag points
+    # to, the same as for creatordate.
+    tl = tag -l --sort=-creatordate --format='%(align:16)%(refname:short)%(end) | %(creatordate:iso) %(align:25)(%(creatordate:relative))%(end) | %(if)%(taggername)%(then)%(taggername)%(else)%(committername)%(end)'
     uc = reset --soft HEAD^ # retains commit as staged
     what = show -s --pretty='tformat:%h (%s, %ad)' --date=short
     who = shortlog -s --
