@@ -217,13 +217,30 @@ func TestServe(t *testing.T) {
 		return resp.StatusCode, string(body), resp.Header
 	}
 
+	wantHeaders := func(path string, header http.Header, want map[string]string) {
+		t.Helper()
+		for k, v := range want {
+			if got := header.Get(k); got != v {
+				t.Errorf("GET %s: %s = %q, want %q", path, k, got, v)
+			}
+		}
+	}
 	if status, body, header := get("/hello.txt"); status != http.StatusOK || body != "hello" {
 		t.Errorf("GET /hello.txt = %d %q, want 200 \"hello\"", status, body)
-	} else if cc := header.Get("Cache-Control"); cc != "no-store" {
-		t.Errorf("Cache-Control = %q, want no-store", cc)
+	} else {
+		wantHeaders("/hello.txt", header, map[string]string{
+			"Cache-Control":           "no-store",
+			"X-Content-Type-Options":  "nosniff",
+			"Content-Security-Policy": "sandbox",
+		})
 	}
-	if status, body, _ := get("/"); status != http.StatusOK || !strings.Contains(body, "hello.txt") || !strings.Contains(body, "sub/") {
+	if status, body, header := get("/"); status != http.StatusOK || !strings.Contains(body, "hello.txt") || !strings.Contains(body, "sub/") {
 		t.Errorf("GET / = %d, want a listing with hello.txt and sub/:\n%s", status, body)
+	} else {
+		wantHeaders("/", header, map[string]string{
+			"X-Content-Type-Options":  "nosniff",
+			"Content-Security-Policy": "frame-ancestors 'none'",
+		})
 	}
 	if status, body, _ := get("/sub/page.html"); status != http.StatusOK || body != "<p>page</p>" {
 		t.Errorf("GET /sub/page.html = %d %q", status, body)
@@ -280,6 +297,7 @@ func TestBasicAuth(t *testing.T) {
 	defer func() { _ = root.Close() }()
 	var logs strings.Builder
 	h := newApp(rootFS{root: root}, testPassword, "c", log.New(&logs, "", 0))
+	h.failDelay = 0 // TestPasswordThrottle covers the delay
 
 	for _, path := range []string{"/", "/file.txt", "/missing"} {
 		for _, pw := range []string{"", "wrong", testPassword + " ", "correct"} {
@@ -345,6 +363,20 @@ func TestDotfiles(t *testing.T) {
 	writeFile(t, filepath.Join(dir, ".git", "config"), "[core]")
 	writeFile(t, filepath.Join(dir, "sub", ".hidden"), "hidden")
 	writeFile(t, filepath.Join(dir, "sub", "page.txt"), "page")
+	for link, target := range map[string]string{
+		"env.txt":  ".env", // links to dotfiles are as hidden as their target
+		"repo":     ".git",
+		"sub/up":   "../.env",
+		"chain":    "sub/up", // through another link
+		"sub/ok":   "../visible.txt",
+		"dirlink":  "sub",
+		"loop":     "loop",
+		"absolute": filepath.Join(dir, ".env"), // os.Root doesn't follow these
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -371,15 +403,36 @@ func TestDotfiles(t *testing.T) {
 		"/%2eenv":           http.StatusNotFound, // URL-encoded "."
 		"/sub/.%2e/.git/":   http.StatusNotFound,
 		"/missing/page.txt": http.StatusNotFound,
+		"/env.txt":          http.StatusNotFound,
+		"/repo":             http.StatusNotFound,
+		"/repo/":            http.StatusNotFound,
+		"/repo/config":      http.StatusNotFound,
+		"/sub/up":           http.StatusNotFound,
+		"/chain":            http.StatusNotFound,
+		"/loop":             http.StatusNotFound,
+		"/absolute":         http.StatusNotFound,
+		"/sub/ok":           http.StatusOK,
+		"/dirlink/page.txt": http.StatusOK,
+		"/dirlink/ok":       http.StatusOK,
 	} {
 		if status, body := get(hidden, path); status != want {
 			t.Errorf("GET %s = %d %q, want %d", path, status, body, want)
 		}
 	}
-	for path, wantIn := range map[string]string{"/": "visible.txt", "/sub/": "page.txt"} {
+	for path, tt := range map[string]struct{ want, hide []string }{
+		"/":     {[]string{"visible.txt", "dirlink/"}, []string{"env.txt", "repo", "chain"}},
+		"/sub/": {[]string{"page.txt", "ok"}, []string{"up"}},
+	} {
 		status, body := get(hidden, path)
-		if status != http.StatusOK || !strings.Contains(body, wantIn) {
-			t.Errorf("GET %s = %d, want a listing with %s:\n%s", path, status, wantIn, body)
+		for _, name := range tt.want {
+			if status != http.StatusOK || !strings.Contains(body, ">"+name+"<") {
+				t.Errorf("GET %s = %d, want a listing with %s:\n%s", path, status, name, body)
+			}
+		}
+		for _, name := range tt.hide {
+			if strings.Contains(body, ">"+name+"<") || strings.Contains(body, ">"+name+"/<") {
+				t.Errorf("GET %s lists %s:\n%s", path, name, body)
+			}
 		}
 		for _, name := range []string{".env", ".git", ".hidden"} {
 			if strings.Contains(body, name) {
@@ -389,7 +442,13 @@ func TestDotfiles(t *testing.T) {
 	}
 
 	all := newApp(rootFS{root: root, dotfiles: true}, testPassword, "c", logger)
-	for path, want := range map[string]string{"/.env": "TOKEN=secret", "/.git/config": "[core]", "/sub/.hidden": "hidden"} {
+	for path, want := range map[string]string{
+		"/.env":        "TOKEN=secret",
+		"/.git/config": "[core]",
+		"/sub/.hidden": "hidden",
+		"/env.txt":     "TOKEN=secret",
+		"/repo/config": "[core]",
+	} {
 		if status, body := get(all, path); status != http.StatusOK || body != want {
 			t.Errorf("-dotfiles: GET %s = %d %q, want 200 %q", path, status, body, want)
 		}

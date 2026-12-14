@@ -3,17 +3,21 @@ package main
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -37,8 +41,8 @@ func (c *fakeClock) add(d time.Duration) {
 
 func TestSessions(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1e9, 0)}
-	const grace = 10 * time.Second
-	s := newSessions(clock.now, grace)
+	const grace, maxAge = 10 * time.Second, 72 * time.Hour
+	s := newSessions(clock.now, grace, maxAge)
 
 	if s.valid("unknown") || s.attach("unknown") {
 		t.Error("unknown token is valid")
@@ -54,7 +58,7 @@ func TestSessions(t *testing.T) {
 		t.Fatal("session ended before grace")
 	}
 
-	// With a page open it stays valid, however long it's open.
+	// With a page open it stays valid, up to maxAge.
 	clock.add(24 * time.Hour)
 	if !s.valid(tok) {
 		t.Error("session ended while a page was open")
@@ -82,10 +86,24 @@ func TestSessions(t *testing.T) {
 	}
 
 	// Ended sessions are dropped when the next one is created.
-	s.create()
+	tok = s.create()
 	if len(s.m) != 1 {
 		t.Errorf("%d sessions kept, want 1", len(s.m))
 	}
+
+	// Even with a page open, a session ends maxAge after the login.
+	if !s.attach(tok) {
+		t.Fatal("attach failed")
+	}
+	clock.add(maxAge - time.Second)
+	if !s.valid(tok) {
+		t.Error("session ended before maxAge")
+	}
+	clock.add(time.Second)
+	if s.valid(tok) || s.attach(tok) {
+		t.Error("session still valid after maxAge")
+	}
+	s.detach(tok) // the page closing afterwards is fine
 }
 
 func TestLocalPath(t *testing.T) {
@@ -205,7 +223,7 @@ func TestLoginSession(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "file.txt"), "shared-file-body")
 	a := testApp(t, dir)
 	clock := &fakeClock{t: time.Unix(1e9, 0)}
-	a.sessions = newSessions(clock.now, 10*time.Second)
+	a.sessions = newSessions(clock.now, 10*time.Second, sessionMaxAge)
 	srv := httptest.NewServer(a)
 	defer srv.Close()
 	defer a.close() // before srv.Close, which waits for the alive connection
@@ -266,8 +284,8 @@ func TestLoginSession(t *testing.T) {
 		t.Errorf("alive sent %q", line)
 	}
 
-	// However long the page stays open, the session lasts.
-	clock.add(48 * time.Hour)
+	// While the page stays open, the session lasts.
+	clock.add(sessionMaxAge / 2)
 	if status, _ := get("/file.txt"); status != http.StatusOK {
 		t.Errorf("GET with the page open = %d, want 200", status)
 	}
@@ -331,6 +349,152 @@ func TestAliveEndsOnClose(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("alive didn't return after close, a shutdown would wait for it")
+	}
+}
+
+// TestAliveEndsAtMaxAge checks that an open page doesn't keep its session
+// beyond sessionMaxAge: its presence connection ends, and the page reloads
+// to the login page.
+func TestAliveEndsAtMaxAge(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := testApp(t, t.TempDir())
+		token := a.sessions.create()
+		req := httptest.NewRequest(http.MethodGet, alivePath, nil)
+		req.AddCookie(&http.Cookie{Name: "c", Value: token}) // #nosec G124 -- test request
+
+		start := time.Now()
+		done := make(chan time.Duration, 1)
+		go func() {
+			a.ServeHTTP(httptest.NewRecorder(), req)
+			done <- time.Since(start)
+		}()
+
+		time.Sleep(sessionMaxAge - time.Minute)
+		synctest.Wait()
+		select {
+		case d := <-done:
+			t.Fatalf("alive ended after %v, before sessionMaxAge", d)
+		default:
+		}
+
+		if d := <-done; d < sessionMaxAge || d > sessionMaxAge+aliveInterval {
+			t.Errorf("alive ended after %v, want within %v after %v", d, aliveInterval, sessionMaxAge)
+		}
+		if a.sessions.valid(token) {
+			t.Error("session still valid after sessionMaxAge")
+		}
+	})
+}
+
+// TestPasswordThrottle checks that passwords, from the form and Basic Auth
+// alike, are checked one at a time, and a wrong one holds up the next check
+// by failDelay.
+func TestPasswordThrottle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := testApp(t, t.TempDir())
+		a.failDelay = time.Second
+
+		type result struct {
+			status  int
+			elapsed time.Duration
+		}
+		// try sends password pw with the login form or Basic Auth.
+		try := func(ctx context.Context, form bool, pw string) result {
+			var req *http.Request
+			if form {
+				body := strings.NewReader(url.Values{"password": {pw}}.Encode())
+				req = httptest.NewRequestWithContext(ctx, http.MethodPost, loginPath, body)
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			} else {
+				req = httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+				req.SetBasicAuth("", pw)
+			}
+			start := time.Now()
+			rec := httptest.NewRecorder()
+			a.ServeHTTP(rec, req)
+			return result{rec.Code, time.Since(start)}
+		}
+		goTry := func(ctx context.Context, form bool, pw string) <-chan result {
+			c := make(chan result, 1)
+			go func() { c <- try(ctx, form, pw) }()
+			return c
+		}
+		bg := context.Background()
+
+		// The right password, with nothing else going on, gets in at once.
+		if r := try(bg, false, testPassword); r.status != http.StatusOK || r.elapsed != 0 {
+			t.Errorf("right password = %+v, want 200 at once", r)
+		}
+		if r := try(bg, true, testPassword); r.status != http.StatusSeeOther || r.elapsed != 0 {
+			t.Errorf("right password in the form = %+v, want 303 at once", r)
+		}
+
+		// Wrong passwords sent at once are answered one per failDelay.
+		var tries []<-chan result
+		for _, form := range []bool{false, true, false} {
+			tries = append(tries, goTry(bg, form, "wrong"))
+		}
+		var got []time.Duration
+		for _, c := range tries {
+			r := <-c
+			if r.status != http.StatusUnauthorized {
+				t.Errorf("wrong password = %d, want 401", r.status)
+			}
+			got = append(got, r.elapsed)
+		}
+		slices.Sort(got)
+		if want := []time.Duration{time.Second, 2 * time.Second, 3 * time.Second}; !slices.Equal(got, want) {
+			t.Errorf("wrong passwords answered after %v, want %v", got, want)
+		}
+
+		// The right password waits for a wrong one being checked, even when
+		// the client that sent the wrong one gave up.
+		ctx, cancel := context.WithCancel(bg)
+		wrong := goTry(ctx, false, "wrong")
+		synctest.Wait() // until it holds up the next check
+		cancel()
+		if r := try(bg, false, testPassword); r.status != http.StatusOK || r.elapsed != time.Second {
+			t.Errorf("right password after a wrong one = %+v, want 200 after 1s", r)
+		}
+		<-wrong
+
+		// A shutdown doesn't wait for the delay.
+		wrong = goTry(bg, true, "wrong")
+		synctest.Wait()
+		a.close()
+		if r := <-wrong; r.elapsed != 0 {
+			t.Errorf("wrong password during shutdown answered after %v, want at once", r.elapsed)
+		}
+	})
+}
+
+// TestLoginTimeout checks that a client sending the login form slowly is
+// cut off, rather than keeping the connection open.
+func TestLoginTimeout(t *testing.T) {
+	a := testApp(t, t.TempDir())
+	a.loginTimeout = 100 * time.Millisecond
+	srv := httptest.NewServer(a)
+	defer srv.Close()
+
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	// The headers and the start of the body, and then nothing.
+	if _, err := fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: test\r\n"+
+		"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\npassword=", loginPath); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no response to a stalled login form: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("stalled login form = %d, want 400", resp.StatusCode)
 	}
 }
 

@@ -1,6 +1,11 @@
 // Command servethis serves the current directory over HTTP, to share files
 // with another computer on the same network, and opens it in the browser.
 //
+// It is meant for quickly handing files to another computer on a trusted
+// network, like the Wi-Fi at home: a very lightweight take on miniserve,
+// with no TLS, uploads or configuration. It isn't meant for untrusted
+// networks or the internet.
+//
 // Usage:
 //
 //	servethis [-host addr] [-dotfiles] [-no-open] [port]
@@ -12,16 +17,26 @@
 // On start it asks for a password (or reads one line from stdin when that
 // isn't a terminal). Browsers get a login page asking for it. The login
 // lasts while a servethis page is open in that browser, and ends shortly
-// after the last one is closed, however long it was open. Directories always
-// show a listing (an index.html is listed rather than served), whose files
-// open in a new tab so the listing stays open. curl and other clients can
-// send the password with Basic Auth instead: `curl -u :password URL`. The
-// connection isn't encrypted, so the password and the files can be read by
-// anyone who can watch the network traffic.
+// after the last one is closed, or 12 hours after the login. Directories
+// always show a listing (an index.html is listed rather than served), whose
+// files open in a new tab so the listing stays open. curl and other clients
+// can send the password with Basic Auth instead: `curl -u :password URL`.
+// A wrong password holds up the next try for a second, whoever sends it.
+//
+// The connection isn't encrypted, so the password, the session cookie and
+// the files can be read by anyone who can watch the network traffic. And
+// as browsers send cookies to every port of a host, the session cookie also
+// goes to other servers running on this machine.
+//
+// Files are served sandboxed: an HTML or SVG file shows as a static page,
+// without running scripts, and its images and styles from the share don't
+// load. That way a page that ended up in the shared directory can't read
+// the other files with the browser's login.
 //
 // Files and directories whose name starts with "." (.git, .env, .ssh) are
-// hidden: they get a 404 and are left out of directory listings. -dotfiles
-// serves them too. Symlinks pointing outside the directory are not followed.
+// hidden: they get a 404 and are left out of directory listings, and so are
+// symlinks to them. -dotfiles serves them too. Symlinks pointing outside the
+// directory are not followed.
 //
 // Responses are sent with "Cache-Control: no-store", so a reload always
 // shows the current files. Requests are logged to stderr. Ctrl-C stops the
@@ -286,7 +301,7 @@ func (r rootFS) Open(name string) (http.File, error) {
 		name = "."
 	}
 	notExist := &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
-	if !r.dotfiles && hasDotName(name) {
+	if r.hidden(name) {
 		return nil, notExist
 	}
 
@@ -307,6 +322,69 @@ func (r rootFS) Open(name string) (http.File, error) {
 		return noDotDir{f}, nil
 	}
 	return f, nil
+}
+
+// maxLinks is how many symlinks hidden follows in one path, like the
+// kernel's limit; more is a loop, and opening the path fails anyway.
+const maxLinks = 40
+
+// hidden reports whether name, a slash-separated path in the root, is
+// hidden: unless dotfiles is set, that's when it has an element starting
+// with ".", also after following symlinks, so a link like notes.txt -> .env
+// or repo -> .git is as hidden as its target. Paths that can't be resolved
+// (missing, a link loop, a link out of the root) aren't hidden, since
+// os.Root fails to open them anyway.
+func (r rootFS) hidden(name string) bool {
+	if r.dotfiles {
+		return false
+	}
+	if hasDotName(name) {
+		return true
+	}
+
+	var resolved []string            // elements resolved so far
+	todo := strings.Split(name, "/") // elements still to resolve
+	for links := 0; len(todo) > 0; {
+		elem := todo[0]
+		todo = todo[1:]
+		switch {
+		case elem == "" || elem == ".":
+			continue
+		case elem == "..":
+			if len(resolved) == 0 {
+				return false // out of the root
+			}
+			resolved = resolved[:len(resolved)-1]
+			continue
+		case strings.HasPrefix(elem, "."):
+			return true
+		}
+
+		resolved = append(resolved, elem)
+		p := strings.Join(resolved, "/")
+		info, err := r.root.Lstat(p)
+		if err != nil {
+			return false
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			continue
+		}
+		if links++; links > maxLinks {
+			return false
+		}
+		target, err := r.root.Readlink(p)
+		if err != nil {
+			return false
+		}
+		target = filepath.ToSlash(target)
+		if path.IsAbs(target) {
+			return false // os.Root doesn't follow absolute links
+		}
+		// The target is relative to the link's directory.
+		resolved = resolved[:len(resolved)-1]
+		todo = append(strings.Split(target, "/"), todo...)
+	}
+	return false
 }
 
 // hasDotName reports whether any element of the slash-separated path starts
