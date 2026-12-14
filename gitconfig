@@ -51,6 +51,9 @@
 [diff]
     algorithm = histogram # more readable hunks than the default myers
     colorMoved = default  # moved lines in their own color, not as -/+
+# Diffs sops-encrypted files decrypted. Not enabled globally, since a pattern
+# like *.sops.* would also catch the plaintext .sops.yaml config. Enable it
+# per repo in .gitattributes, e.g. `secrets/*.yaml diff=sopsdiffer`.
 [diff "sopsdiffer"]
     textconv = sops -d
 [fetch]
