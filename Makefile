@@ -14,14 +14,30 @@ LINKS = \
 	bin \
 	tmux.conf
 
-link: $(addprefix ~/.,$(LINKS))
+link: $(addprefix $(HOME)/.,$(LINKS))
 .PHONY: link
 
-~/.%: ./%
-	ln -sf $(abspath $<) $@
+# -n replaces an existing symlink to a directory (e.g. one pointing to an old
+# checkout) instead of creating the new link inside that directory. A real
+# directory can't be replaced by ln, so stop and let the user move it.
+$(HOME)/.%: ./%
+	@if [ -d "$@" ] && [ ! -L "$@" ]; then \
+		echo "$@ is a directory, not a symlink; move it away and rerun" >&2; \
+		exit 1; \
+	fi
+	ln -sfn $(abspath $<) $@
 
+# Removes only the symlinks that point into this checkout, so real files and
+# links to somewhere else are left alone.
 clean:
-	rm -f $(addprefix ~/.,$(LINKS))
+	@for name in $(LINKS); do \
+		dest="$(HOME)/.$$name"; \
+		if [ -L "$$dest" ] && [ "$$(readlink "$$dest")" = "$(CURDIR)/$$name" ]; then \
+			rm -f "$$dest" && echo "removed $$dest"; \
+		elif [ -e "$$dest" ] || [ -L "$$dest" ]; then \
+			echo "skipped $$dest (not a link to this checkout)"; \
+		fi; \
+	done
 .PHONY: clean
 
 init:
