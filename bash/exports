@@ -1,5 +1,15 @@
-export LC_CTYPE=en_US.UTF-8
-export LANG=en_US.UTF-8
+# Prefer en_US.UTF-8, but minimal Debian/Ubuntu installs only have C.UTF-8,
+# and setting a locale that isn't installed makes bash and other programs
+# print setlocale warnings. glibc lists it as "en_US.utf8", macOS as
+# "en_US.UTF-8". Without `locale` there's nothing to check, so keep en_US.
+_locale=en_US.UTF-8
+if command -v locale >/dev/null 2>&1 &&
+    ! locale -a 2>/dev/null | grep -qi '^en_US\.utf-*8$'; then
+    _locale=C.UTF-8
+fi
+export LC_CTYPE="$_locale"
+export LANG="$_locale"
+unset _locale
 
 export EDITOR='vim'
 
