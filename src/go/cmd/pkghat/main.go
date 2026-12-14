@@ -9,14 +9,15 @@
 //
 // "on" adds a "^" to exact semver versions (e.g. 1.2.3 becomes ^1.2.3) and
 // "off" undoes that (^1.2.3 becomes 1.2.3). Other ranges, tags, URLs and
-// protocols are left untouched. Key order and the file's indentation are
-// preserved, and the file is only rewritten (atomically) when something
-// changed.
+// protocols are left untouched. Only the versions that change are rewritten:
+// everything else in the file (key order, indentation, line endings, the
+// final newline, escapes) stays byte for byte as it was. The file is only
+// written (atomically) when something changed.
 package main
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -41,153 +42,6 @@ var depSections = map[string]bool{
 var exactSemver = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
 
 var errUsage = cli.Usage("pkghat [off | on]")
-
-// OrderedObject is a JSON object that preserves key order.
-type OrderedObject []KV
-
-type KV struct {
-	Key   string
-	Value any
-}
-
-func (o *OrderedObject) UnmarshalJSON(data []byte) error {
-	// json.Unmarshal validates the whole input before calling this,
-	// so no trailing-content check is needed here.
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-
-	v, err := decodeAny(dec)
-	if err != nil {
-		return err
-	}
-
-	obj, ok := v.(OrderedObject)
-	if !ok {
-		return errors.New("top-level JSON must be an object")
-	}
-
-	*o = obj
-	return nil
-}
-
-// MarshalJSON emits compact JSON without HTML escaping.
-// Call it directly rather than via json.Marshal, which would re-escape &, <, >.
-func (o OrderedObject) MarshalJSON() ([]byte, error) {
-	var b bytes.Buffer
-	b.WriteByte('{')
-
-	for i, kv := range o {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-
-		keyJSON, err := marshalNoEscape(kv.Key)
-		if err != nil {
-			return nil, err
-		}
-		b.Write(keyJSON)
-		b.WriteByte(':')
-
-		valueJSON, err := marshalAny(kv.Value)
-		if err != nil {
-			return nil, err
-		}
-		b.Write(valueJSON)
-	}
-
-	b.WriteByte('}')
-	return b.Bytes(), nil
-}
-
-func decodeAny(dec *json.Decoder) (any, error) {
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, err
-	}
-
-	switch t := tok.(type) {
-	case json.Delim:
-		switch t {
-		case '{':
-			obj := OrderedObject{}
-			for dec.More() {
-				keyTok, err := dec.Token()
-				if err != nil {
-					return nil, err
-				}
-				key, ok := keyTok.(string)
-				if !ok {
-					return nil, fmt.Errorf("invalid object key at offset %d", dec.InputOffset())
-				}
-
-				value, err := decodeAny(dec)
-				if err != nil {
-					return nil, err
-				}
-
-				obj = append(obj, KV{Key: key, Value: value})
-			}
-			if _, err := dec.Token(); err != nil {
-				return nil, err
-			}
-			return obj, nil
-		case '[':
-			arr := []any{}
-			for dec.More() {
-				item, err := decodeAny(dec)
-				if err != nil {
-					return nil, err
-				}
-				arr = append(arr, item)
-			}
-			if _, err := dec.Token(); err != nil {
-				return nil, err
-			}
-			return arr, nil
-		default:
-			return nil, fmt.Errorf("unexpected delimiter %q at offset %d", t, dec.InputOffset())
-		}
-	case string, bool, nil, json.Number:
-		return t, nil
-	default:
-		return nil, fmt.Errorf("unexpected token type %T at offset %d", tok, dec.InputOffset())
-	}
-}
-
-func marshalAny(v any) ([]byte, error) {
-	switch t := v.(type) {
-	case OrderedObject:
-		return t.MarshalJSON()
-	case []any:
-		var b bytes.Buffer
-		b.WriteByte('[')
-		for i, item := range t {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			itemJSON, err := marshalAny(item)
-			if err != nil {
-				return nil, err
-			}
-			b.Write(itemJSON)
-		}
-		b.WriteByte(']')
-		return b.Bytes(), nil
-	default:
-		return marshalNoEscape(v)
-	}
-}
-
-// marshalNoEscape is json.Marshal without escaping &, <, > as \u0026 etc.
-func marshalNoEscape(v any) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimRight(b.Bytes(), "\n"), nil
-}
 
 func main() { cli.Exit("pkghat", run(os.Args[1:], os.Stdout)) }
 
@@ -214,29 +68,16 @@ func run(args []string, w io.Writer) error {
 		return fmt.Errorf("reading %s: %w", fileName, err)
 	}
 
-	var pkg OrderedObject
-	if err := json.Unmarshal(data, &pkg); err != nil {
+	out, changed, err := rewrite(data, transform)
+	if err != nil {
 		return fmt.Errorf("parsing %s: %w", fileName, err)
 	}
-
-	changed := updateDeps(pkg, transform)
 	if changed == 0 {
 		_, err := fmt.Fprintf(w, "no hats %s, %s is unchanged\n", verb, fileName)
 		return err
 	}
 
-	raw, err := pkg.MarshalJSON()
-	if err != nil {
-		return fmt.Errorf("marshaling JSON: %w", err)
-	}
-
-	var out bytes.Buffer
-	if err := json.Indent(&out, raw, "", detectIndent(data)); err != nil {
-		return fmt.Errorf("formatting JSON: %w", err)
-	}
-	out.WriteByte('\n')
-
-	if err := writeFileAtomic(fileName, out.Bytes()); err != nil {
+	if err := writeFileAtomic(fileName, out); err != nil {
 		return fmt.Errorf("saving %s: %w", fileName, err)
 	}
 
@@ -244,16 +85,100 @@ func run(args []string, w io.Writer) error {
 	return err
 }
 
-// detectIndent returns the indentation of the first indented line in data,
-// or two spaces if there is none (e.g. a single-line file).
-func detectIndent(data []byte) string {
-	for line := range bytes.Lines(data) {
-		trimmed := bytes.TrimLeft(line, " \t")
-		if n := len(line) - len(trimmed); n > 0 && len(bytes.TrimSpace(trimmed)) > 0 {
-			return string(line[:n])
+// edit replaces the bytes [start, end) of the file with text.
+type edit struct {
+	start, end int64
+	text       []byte
+}
+
+// rewrite applies fn to every string version in the dependency sections of
+// the package.json in data, and returns data with the versions that changed
+// replaced, and how many there were. All of data is checked to be one JSON
+// object, so a broken file is reported rather than half rewritten.
+// Duplicate names are allowed, as in JavaScript's JSON.parse.
+func rewrite(data []byte, fn func(string) string) ([]byte, int, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(data), jsontext.AllowDuplicateNames(true))
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return nil, 0, err
+	}
+	if tok.Kind() != '{' {
+		return nil, 0, errors.New("top-level JSON must be an object")
+	}
+
+	var edits []edit
+	for dec.PeekKind() != '}' {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return nil, 0, err
+		}
+		if depSections[name.String()] && dec.PeekKind() == '{' {
+			if edits, err = sectionEdits(dec, fn, edits); err != nil {
+				return nil, 0, err
+			}
+		} else if err := dec.SkipValue(); err != nil {
+			return nil, 0, err
 		}
 	}
-	return "  "
+	if _, err := dec.ReadToken(); err != nil { // the closing '}'
+		return nil, 0, err
+	}
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = fmt.Errorf("unexpected data after the top-level object at offset %d", dec.InputOffset())
+		}
+		return nil, 0, err
+	}
+
+	var b bytes.Buffer
+	last := int64(0)
+	for _, e := range edits {
+		b.Write(data[last:e.start])
+		b.Write(e.text)
+		last = e.end
+	}
+	b.Write(data[last:])
+	return b.Bytes(), len(edits), nil
+}
+
+// sectionEdits reads the dependency section object dec is at, and appends
+// an edit to edits for each string version that fn changes.
+func sectionEdits(dec *jsontext.Decoder, fn func(string) string, edits []edit) ([]edit, error) {
+	if _, err := dec.ReadToken(); err != nil { // the opening '{'
+		return nil, err
+	}
+	for dec.PeekKind() != '}' {
+		if _, err := dec.ReadToken(); err != nil { // the package name
+			return nil, err
+		}
+		if dec.PeekKind() != '"' {
+			if err := dec.SkipValue(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+
+		// raw is the string exactly as written, quotes and escapes
+		// included, and ends where the decoder is now.
+		raw, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		end := dec.InputOffset()
+		version, err := jsontext.AppendUnquote(nil, raw)
+		if err != nil {
+			return nil, err
+		}
+		if v := fn(string(version)); v != string(version) {
+			text, err := jsontext.AppendQuote(nil, v)
+			if err != nil {
+				return nil, err
+			}
+			edits = append(edits, edit{start: end - int64(len(raw)), end: end, text: text})
+		}
+	}
+	_, err := dec.ReadToken() // the closing '}'
+	return edits, err
 }
 
 // writeFileAtomic replaces path with data, keeping its permissions. It writes
@@ -269,7 +194,8 @@ func writeFileAtomic(path string, data []byte) (err error) {
 		return err
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
@@ -294,32 +220,23 @@ func writeFileAtomic(path string, data []byte) (err error) {
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	return syncDir(dir)
 }
 
-// updateDeps applies fn to every string version in the dependency sections
-// and returns how many versions changed. Elements are modified in place; the
-// slices share their backing arrays with pkg.
-func updateDeps(pkg OrderedObject, fn func(string) string) int {
-	changed := 0
-	for i := range pkg {
-		if !depSections[pkg[i].Key] {
-			continue
-		}
-		deps, ok := pkg[i].Value.(OrderedObject)
-		if !ok {
-			continue
-		}
-		for j := range deps {
-			if version, ok := deps[j].Value.(string); ok {
-				if v := fn(version); v != version {
-					deps[j].Value = v
-					changed++
-				}
-			}
-		}
+// syncDir flushes dir to disk, so a rename in it survives a crash.
+func syncDir(dir string) error {
+	d, err := os.Open(dir) // #nosec G304 -- the directory of the file being saved
+	if err != nil {
+		return err
 	}
-	return changed
+	if err := d.Sync(); err != nil {
+		_ = d.Close()
+		return err
+	}
+	return d.Close()
 }
 
 // removeHat is the inverse of addHat: it turns "^1.2.3" into "1.2.3" and

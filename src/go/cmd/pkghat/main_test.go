@@ -29,16 +29,57 @@ func TestHats(t *testing.T) {
 	}
 }
 
-func TestDetectIndent(t *testing.T) {
-	for _, tt := range []struct{ in, want string }{
-		{"{\n  \"a\": 1\n}\n", "  "},
-		{"{\n    \"a\": 1\n}\n", "    "},
-		{"{\n\t\"a\": 1\n}\n", "\t"},
-		{"{\n\n   \n  \"a\": 1\n}\n", "  "}, // blank lines are skipped
-		{`{"a": 1}`, "  "},
+func TestRewrite(t *testing.T) {
+	// CRLF line endings, tabs, no final newline, and escapes that a
+	// decode and re-encode would normalize.
+	const crlf = "{\r\n" +
+		"\t\"name\": \"caf\\u00e9 \\/ <b>&\",\r\n" +
+		"\t\"dependencies\": {\"a\": \"1.0.0\", \"b\": \"\\u0031.2.3\", \"c\": \"~1.0.0\", \"d\": 5},\r\n" +
+		"\t\"devDependencies\": {}\r\n" +
+		"}"
+	for _, tt := range []struct {
+		name, in, want string
+		fn             func(string) string
+		changed        int
+	}{
+		{
+			name: "only the changed versions are rewritten",
+			in:   crlf, fn: addHat, changed: 2,
+			want: strings.NewReplacer(`"a": "1.0.0"`, `"a": "^1.0.0"`, `"b": "\u0031.2.3"`, `"b": "^1.2.3"`).Replace(crlf),
+		},
+		{
+			name: "nothing to change",
+			in:   crlf, fn: removeHat, changed: 0, want: crlf,
+		},
+		{
+			name: "duplicate names, as JSON.parse allows",
+			in:   `{"dependencies": {"a": "1.0.0", "a": "2.0.0"}}`, fn: addHat, changed: 2,
+			want: `{"dependencies": {"a": "^1.0.0", "a": "^2.0.0"}}`,
+		},
+		{
+			name: "sections that aren't objects are left alone",
+			in:   `{"dependencies": ["1.0.0"], "devDependencies": "1.0.0"}`, fn: addHat, changed: 0,
+			want: `{"dependencies": ["1.0.0"], "devDependencies": "1.0.0"}`,
+		},
+		{
+			name: "nested sections aren't dependency sections",
+			in:   `{"x": {"dependencies": {"a": "1.0.0"}}, "dependencies": {"a": "1.0.0"}}` + "\n", fn: addHat, changed: 1,
+			want: `{"x": {"dependencies": {"a": "1.0.0"}}, "dependencies": {"a": "^1.0.0"}}` + "\n",
+		},
 	} {
-		if got := detectIndent([]byte(tt.in)); got != tt.want {
-			t.Errorf("detectIndent(%q) = %q, want %q", tt.in, got, tt.want)
+		out, changed, err := rewrite([]byte(tt.in), tt.fn)
+		if err != nil {
+			t.Errorf("%s: %v", tt.name, err)
+			continue
+		}
+		if changed != tt.changed || string(out) != tt.want {
+			t.Errorf("%s: rewrite = %d, %q; want %d, %q", tt.name, changed, out, tt.changed, tt.want)
+		}
+	}
+
+	for _, in := range []string{"", "[1, 2]", `{"a": `, `{"a": 1} {}`, `{"a": 1} x`, `{"dependencies": {"a": }}`} {
+		if _, _, err := rewrite([]byte(in), addHat); err == nil {
+			t.Errorf("rewrite(%q): want error", in)
 		}
 	}
 }
@@ -77,23 +118,10 @@ func TestRun(t *testing.T) {
 		t.Errorf("on: output = %q", got)
 	}
 
-	data := readFile(t, fileName)
-	for _, want := range []string{
-		`"zeta": "^1.0.0"`,
-		`"alpha": "^2.1.0"`,
-		`"beta": "~3.0.0"`,
-		`"gamma": "^4.5.6"`,
-		`"delta": "1.0.0"`, // peerDependencies are left alone
-		`"a && b < c"`,     // no HTML escaping
-		"\n    \"name\"",   // 4-space indent kept
-		`2.50`,             // numbers kept as written
-	} {
-		if !strings.Contains(data, want) {
-			t.Errorf("on: output file is missing %q:\n%s", want, data)
-		}
-	}
-	if strings.Index(data, `"zeta"`) > strings.Index(data, `"alpha"`) {
-		t.Errorf("on: key order not preserved:\n%s", data)
+	// Only the changed versions differ; peerDependencies are left alone.
+	wantOn := strings.NewReplacer(`"zeta": "1.0.0"`, `"zeta": "^1.0.0"`, `"gamma": "4.5.6"`, `"gamma": "^4.5.6"`).Replace(input)
+	if data := readFile(t, fileName); data != wantOn {
+		t.Errorf("on: file =\n%s\nwant\n%s", data, wantOn)
 	}
 
 	info, err := os.Stat(fileName)
@@ -120,11 +148,9 @@ func TestRun(t *testing.T) {
 	if got := out.String(); got != "3 hat(s) removed\n" {
 		t.Errorf("off: output = %q", got)
 	}
-	data = readFile(t, fileName)
-	for _, want := range []string{`"zeta": "1.0.0"`, `"alpha": "2.1.0"`, `"gamma": "4.5.6"`} {
-		if !strings.Contains(data, want) {
-			t.Errorf("off: output file is missing %q:\n%s", want, data)
-		}
+	wantOff := strings.Replace(input, `"alpha": "^2.1.0"`, `"alpha": "2.1.0"`, 1)
+	if data := readFile(t, fileName); data != wantOff {
+		t.Errorf("off: file =\n%s\nwant\n%s", data, wantOff)
 	}
 
 	// No temporary files are left behind.
