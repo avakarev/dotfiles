@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Dir}}</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 1rem auto; padding: 0 1rem; max-width: 60rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: .25rem .5rem; text-align: left; }
+  th { border-bottom: 1px solid #ccc; }
+  td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.date { white-space: nowrap; }
+  tbody tr:hover { background: #f2f2f2; }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{.Dir}}</h1>
+  <table>
+    <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Modified</th></tr></thead>
+    <tbody>
+      {{if .HasParent}}<tr><td><a href="../">../</a></td><td></td><td></td></tr>{{end}}
+      {{range .Entries}}<tr>
+        <td>{{if .IsDir}}<a href="{{.Href}}">{{.Name}}</a>{{else}}<a href="{{.Href}}" target="_blank" rel="noopener">{{.Name}}</a>{{end}}</td>
+        <td class="num">{{.Size}}</td>
+        <td class="date">{{.Modified}}</td>
+      </tr>{{else}}<tr><td colspan="3">Empty directory</td></tr>{{end}}
+    </tbody>
+  </table>
+</main>
+<script>
+  // Keeps the login alive while this page is open. The server ends the
+  // session shortly after the last servethis page closes; when it has, the
+  // reload shows the login page.
+  const alive = new EventSource({{.AlivePath}});
+  alive.onerror = () => {
+    if (alive.readyState === EventSource.CLOSED) location.reload();
+  };
+</script>
+</body>
+</html>

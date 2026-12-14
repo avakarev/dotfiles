@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +28,8 @@ func TestParseArgs(t *testing.T) {
 		{nil, config{host: defaultHost, port: defaultPort, open: true}},
 		{[]string{"3000"}, config{host: defaultHost, port: 3000, open: true}},
 		{[]string{"0"}, config{host: defaultHost, port: 0, open: true}},
-		{[]string{"-host", "127.0.0.1", "-no-open", "9000"}, config{host: "127.0.0.1", port: 9000, open: false}},
+		{[]string{"-host", "0.0.0.0", "-no-open", "9000"}, config{host: "0.0.0.0", port: 9000, open: false}},
+		{[]string{"-dotfiles"}, config{host: defaultHost, port: defaultPort, open: true, dotfiles: true}},
 	} {
 		got, err := parseArgs(tt.args, io.Discard)
 		if err != nil {
@@ -182,7 +185,7 @@ func TestServe(t *testing.T) {
 	ports := make(chan int, 1)
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, config{host: "127.0.0.1", port: 0, dir: dir}, &logs, func(p int) { ports <- p })
+		done <- serve(ctx, config{host: "127.0.0.1", port: 0, dir: dir, password: testPassword}, &logs, func(p int) { ports <- p })
 	}()
 
 	var base string
@@ -197,7 +200,12 @@ func TestServe(t *testing.T) {
 
 	get := func(path string) (int, string, http.Header) {
 		t.Helper()
-		resp, err := http.Get(base + strings.TrimPrefix(path, "/")) // #nosec G107 -- local test server
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+strings.TrimPrefix(path, "/"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.SetBasicAuth("", testPassword)
+		resp, err := http.DefaultClient.Do(req) // #nosec G107 G704 -- local test server
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,9 +248,220 @@ func TestServe(t *testing.T) {
 		t.Fatal("server didn't shut down")
 	}
 
-	for _, want := range []string{"GET /hello.txt 200", "GET /missing 404"} {
+	for _, want := range []string{"127.0.0.1:", "GET /hello.txt 200", "GET /missing 404"} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("log is missing %q:\n%s", want, logs.String())
+		}
+	}
+}
+
+const testPassword = "correct horse"
+
+// getAuth sends a GET request for path to h, with the password if it's not
+// empty, and returns the status, body and response headers.
+func getAuth(t *testing.T, h http.Handler, path, password string) (int, string, http.Header) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if password != "" {
+		req.SetBasicAuth("anyone", password)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code, rec.Body.String(), rec.Header()
+}
+
+func TestBasicAuth(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "file.txt"), "shared-file-body")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	var logs strings.Builder
+	h := newApp(rootFS{root: root}, testPassword, "c", log.New(&logs, "", 0))
+
+	for _, path := range []string{"/", "/file.txt", "/missing"} {
+		for _, pw := range []string{"", "wrong", testPassword + " ", "correct"} {
+			status, body, header := getAuth(t, h, path, pw)
+			if status != http.StatusUnauthorized || strings.Contains(body, "shared-file-body") || !strings.Contains(body, `name="password"`) {
+				t.Errorf("GET %s with password %q = %d %q, want 401 with the login page", path, pw, status, body)
+			}
+			// A Basic challenge would make browsers show their login dialog.
+			if auth := header.Get("WWW-Authenticate"); auth != "" {
+				t.Errorf("GET %s: WWW-Authenticate = %q, want none", path, auth)
+			}
+		}
+	}
+
+	// Any user name works, including none.
+	for _, user := range []string{"", "anyone"} {
+		req := httptest.NewRequest(http.MethodGet, "/file.txt", nil)
+		req.SetBasicAuth(user, testPassword)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Body.String() != "shared-file-body" {
+			t.Errorf("user %q with the password: GET /file.txt = %d %q, want 200", user, rec.Code, rec.Body.String())
+		}
+	}
+
+	if !strings.Contains(logs.String(), "GET /file.txt 401") {
+		t.Errorf("failed logins aren't logged:\n%s", logs.String())
+	}
+}
+
+func TestReadPassword(t *testing.T) {
+	for _, tt := range []struct {
+		in, want string
+		err      error
+	}{
+		{"secret\n", "secret", nil},
+		{"secret\r\n", "secret", nil},
+		{"no newline", "no newline", nil},
+		{" spaces count \nsecond line\n", " spaces count ", nil},
+		{"\n", "", errNoPassword},
+		{"", "", errNoPassword},
+	} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, tt.in); err != nil {
+			t.Fatal(err)
+		}
+		_ = w.Close()
+		got, err := readPassword(r, io.Discard)
+		_ = r.Close()
+		if got != tt.want || !errors.Is(err, tt.err) {
+			t.Errorf("readPassword(%q) = %q, %v; want %q, %v", tt.in, got, err, tt.want, tt.err)
+		}
+	}
+}
+
+func TestDotfiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "visible.txt"), "visible")
+	writeFile(t, filepath.Join(dir, ".env"), "TOKEN=secret")
+	writeFile(t, filepath.Join(dir, ".git", "config"), "[core]")
+	writeFile(t, filepath.Join(dir, "sub", ".hidden"), "hidden")
+	writeFile(t, filepath.Join(dir, "sub", "page.txt"), "page")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+
+	logger := log.New(io.Discard, "", 0)
+	get := func(h http.Handler, path string) (int, string) {
+		t.Helper()
+		status, body, _ := getAuth(t, h, path, testPassword)
+		return status, body
+	}
+
+	hidden := newApp(rootFS{root: root}, testPassword, "c", logger)
+	for path, want := range map[string]int{
+		"/visible.txt":      http.StatusOK,
+		"/sub/page.txt":     http.StatusOK,
+		"/.env":             http.StatusNotFound,
+		"/.git/config":      http.StatusNotFound,
+		"/.git/":            http.StatusNotFound,
+		"/sub/.hidden":      http.StatusNotFound,
+		"/visible.txt/x":    http.StatusNotFound, // a path through a file
+		"/sub/../.env":      http.StatusNotFound,
+		"/%2eenv":           http.StatusNotFound, // URL-encoded "."
+		"/sub/.%2e/.git/":   http.StatusNotFound,
+		"/missing/page.txt": http.StatusNotFound,
+	} {
+		if status, body := get(hidden, path); status != want {
+			t.Errorf("GET %s = %d %q, want %d", path, status, body, want)
+		}
+	}
+	for path, wantIn := range map[string]string{"/": "visible.txt", "/sub/": "page.txt"} {
+		status, body := get(hidden, path)
+		if status != http.StatusOK || !strings.Contains(body, wantIn) {
+			t.Errorf("GET %s = %d, want a listing with %s:\n%s", path, status, wantIn, body)
+		}
+		for _, name := range []string{".env", ".git", ".hidden"} {
+			if strings.Contains(body, name) {
+				t.Errorf("GET %s lists %s:\n%s", path, name, body)
+			}
+		}
+	}
+
+	all := newApp(rootFS{root: root, dotfiles: true}, testPassword, "c", logger)
+	for path, want := range map[string]string{"/.env": "TOKEN=secret", "/.git/config": "[core]", "/sub/.hidden": "hidden"} {
+		if status, body := get(all, path); status != http.StatusOK || body != want {
+			t.Errorf("-dotfiles: GET %s = %d %q, want 200 %q", path, status, body, want)
+		}
+	}
+	if _, body := get(all, "/"); !strings.Contains(body, ".env") {
+		t.Errorf("-dotfiles: listing is missing .env:\n%s", body)
+	}
+}
+
+func TestRootFSOpen(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	for _, name := range []string{".a", ".b", ".c"} {
+		writeFile(t, filepath.Join(dir, name), name)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	fsys := rootFS{root: root}
+
+	// Regular files are the *os.File itself, which sendfile(2) needs.
+	f, err := fsys.Open("/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.(*os.File); !ok {
+		t.Errorf("Open(/a.txt) = %T, want *os.File", f)
+	}
+	_ = f.Close()
+
+	// Reading one entry at a time skips over the hidden ones.
+	d, err := fsys.Open("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	var names []string
+	for {
+		entries, err := d.(fs.ReadDirFile).ReadDir(1)
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) == 0 {
+			t.Fatal("ReadDir(1) returned nothing and no error")
+		}
+	}
+	if !slices.Equal(names, []string{"a.txt"}) {
+		t.Errorf("ReadDir(1) entries = %q, want [a.txt]", names)
+	}
+}
+
+func TestHasDotName(t *testing.T) {
+	for name, want := range map[string]bool{
+		".":              false,
+		"a/b.txt":        false,
+		"a.b/c":          false,
+		".env":           true,
+		"src/.git":       true,
+		"src/.git/x":     true,
+		"a/..b":          true,
+		"dir/file.d/.x/": true,
+	} {
+		if got := hasDotName(name); got != want {
+			t.Errorf("hasDotName(%q) = %v, want %v", name, got, want)
 		}
 	}
 }
@@ -288,7 +507,10 @@ func TestStatusRecorderReadFrom(t *testing.T) {
 func TestServeErrors(t *testing.T) {
 	ready := func(int) { t.Error("ready called on error") }
 
-	if err := serve(context.Background(), config{host: "127.0.0.1", dir: filepath.Join(t.TempDir(), "missing")}, io.Discard, ready); err == nil {
+	if err := serve(t.Context(), config{host: "127.0.0.1", dir: t.TempDir()}, io.Discard, ready); !errors.Is(err, errNoPassword) {
+		t.Errorf("no password: err = %v, want %v", err, errNoPassword)
+	}
+	if err := serve(t.Context(), config{host: "127.0.0.1", dir: filepath.Join(t.TempDir(), "missing"), password: testPassword}, io.Discard, ready); err == nil {
 		t.Error("missing directory: want error")
 	}
 
@@ -298,7 +520,7 @@ func TestServeErrors(t *testing.T) {
 	}
 	defer func() { _ = ln.Close() }()
 	port, _ := strconv.Atoi(strings.TrimPrefix(ln.Addr().String(), "127.0.0.1:"))
-	if err := serve(context.Background(), config{host: "127.0.0.1", port: port, dir: t.TempDir()}, io.Discard, ready); err == nil {
+	if err := serve(t.Context(), config{host: "127.0.0.1", port: port, dir: t.TempDir(), password: testPassword}, io.Discard, ready); err == nil {
 		t.Error("port in use: want error")
 	}
 }

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>servethis: password</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; }
+  form { display: grid; gap: .5rem; width: min(20rem, 90vw); }
+  input, button { font: inherit; padding: .5rem; }
+  .error { color: #b00020; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <form method="post" action="/.servethis/login">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    <input type="hidden" name="next" value="{{.Next}}">
+    {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+    <button type="submit">Open</button>
+  </form>
+</main>
+</body>
+</html>

@@ -1,16 +1,27 @@
-// Command servethis serves the current directory over HTTP and opens it in
-// the browser. It's meant for quick previews of static files.
+// Command servethis serves the current directory over HTTP, to share files
+// with another computer on the same network, and opens it in the browser.
 //
 // Usage:
 //
-//	servethis [-host addr] [-no-open] [port]
+//	servethis [-host addr] [-dotfiles] [-no-open] [port]
 //
-// port defaults to 8080; 0 picks a free one. Like the WEBrick one-liner it
-// replaces, the server listens on all interfaces, so it is reachable from
-// the local network; -host 127.0.0.1 keeps it on this machine. There is no
-// authentication: whoever can reach the server can read every file under
-// the directory, dotfiles included.
-// Symlinks pointing outside the directory are not followed.
+// port defaults to 8080; 0 picks a free one. The server listens on all
+// interfaces, so files can be shared with another computer on the same
+// network by IP address and port; -host 127.0.0.1 keeps it on this machine.
+//
+// On start it asks for a password (or reads one line from stdin when that
+// isn't a terminal). Browsers get a login page asking for it. The login
+// lasts while a servethis page is open in that browser, and ends shortly
+// after the last one is closed, however long it was open. Directories always
+// show a listing (an index.html is listed rather than served), whose files
+// open in a new tab so the listing stays open. curl and other clients can
+// send the password with Basic Auth instead: `curl -u :password URL`. The
+// connection isn't encrypted, so the password and the files can be read by
+// anyone who can watch the network traffic.
+//
+// Files and directories whose name starts with "." (.git, .env, .ssh) are
+// hidden: they get a 404 and are left out of directory listings. -dotfiles
+// serves them too. Symlinks pointing outside the directory are not followed.
 //
 // Responses are sent with "Cache-Control: no-store", so a reload always
 // shows the current files. Requests are logged to stderr. Ctrl-C stops the
@@ -19,6 +30,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -31,12 +43,16 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/term"
 )
 
 const (
@@ -44,20 +60,25 @@ const (
 	defaultPort = 8080
 
 	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 2 * time.Minute // closes idle keep-alive connections
 	shutdownTimeout   = 5 * time.Second
 )
 
 var (
-	errUsage = errors.New("usage: servethis [-host addr] [-no-open] [port]")
+	errUsage = errors.New("usage: servethis [-host addr] [-dotfiles] [-no-open] [port]")
 	// errFlags means the flag package already reported the problem.
 	errFlags = errors.New("invalid flags")
+
+	errNoPassword = errors.New("a password is required")
 )
 
 type config struct {
-	host string
-	port int
-	open bool
-	dir  string
+	host     string
+	port     int
+	open     bool
+	dotfiles bool
+	dir      string
+	password string
 }
 
 func main() {
@@ -76,6 +97,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "servethis:", err)
 		os.Exit(1)
 	}
+	if cfg.password, err = readPassword(os.Stdin, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "servethis:", err)
+		os.Exit(1)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -91,8 +116,9 @@ func main() {
 		for _, u := range urls {
 			fmt.Fprintf(&b, "  %s\n", u)
 		}
+		b.WriteString("Open it and enter the password (curl: -u :password)\n")
 		if isUnspecified(cfg.host) {
-			b.WriteString("warning: listening on all interfaces, anyone on your network can read these files\n")
+			b.WriteString("warning: reachable from your network, and traffic (password included) isn't encrypted\n")
 		}
 		_, _ = io.WriteString(os.Stderr, b.String())
 
@@ -113,6 +139,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	flags := flag.NewFlagSet("servethis", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	host := flags.String("host", defaultHost, "address to listen on (127.0.0.1 keeps it on this machine)")
+	dotfiles := flags.Bool("dotfiles", false, `serve files and directories starting with "." too`)
 	noOpen := flags.Bool("no-open", false, "don't open the browser")
 	flags.Usage = func() {
 		_, _ = fmt.Fprintln(flags.Output(), errUsage)
@@ -126,7 +153,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 		return config{}, fmt.Errorf("%w: %w", errFlags, err)
 	}
 
-	cfg := config{host: *host, port: defaultPort, open: !*noOpen}
+	cfg := config{host: *host, port: defaultPort, open: !*noOpen, dotfiles: *dotfiles}
 	switch flags.NArg() {
 	case 0:
 	case 1:
@@ -142,10 +169,67 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	return cfg, nil
 }
 
+// readPassword asks for the password on a terminal without echoing it, or
+// reads the first line of stdin when it isn't a terminal (`echo pw |
+// servethis`). Only the line ending is removed, other whitespace counts.
+func readPassword(stdin *os.File, stderr io.Writer) (string, error) {
+	var (
+		line string
+		err  error
+	)
+	if fd := int(stdin.Fd()); term.IsTerminal(fd) { // #nosec G115 -- a file descriptor fits in an int
+		line, err = promptPassword(fd, stderr)
+	} else {
+		line, err = bufio.NewReader(stdin).ReadString('\n')
+		if errors.Is(err, io.EOF) {
+			err = nil // a last line without a newline is fine
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading the password: %w", err)
+	}
+	if line = strings.TrimRight(line, "\r\n"); line == "" {
+		return "", errNoPassword
+	}
+	return line, nil
+}
+
+// promptPassword reads a password from the terminal fd without echoing it.
+// term.ReadPassword turns echo back on when it returns, but Ctrl-C at the
+// prompt would kill the process first and leave the terminal without echo,
+// so restore it on Ctrl-C too.
+func promptPassword(fd int, stderr io.Writer) (string, error) {
+	state, err := term.GetState(fd)
+	if err != nil {
+		return "", err
+	}
+	sigc := make(chan os.Signal, 1)
+	signal.Notify(sigc, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigc)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-sigc:
+			_ = term.Restore(fd, state)
+			_, _ = fmt.Fprintln(stderr)
+			os.Exit(130)
+		case <-done:
+		}
+	}()
+
+	_, _ = fmt.Fprint(stderr, "Password for this share: ")
+	pw, err := term.ReadPassword(fd)
+	_, _ = fmt.Fprintln(stderr)
+	return string(pw), err
+}
+
 // serve serves cfg.dir until ctx is done. ready is called with the port
 // (which matters when cfg.port is 0) once the server accepts connections.
 func serve(ctx context.Context, cfg config, logw io.Writer, ready func(port int)) error {
-	// os.Root keeps requests (and symlinks) from escaping the directory.
+	if cfg.password == "" {
+		return errNoPassword
+	}
 	root, err := os.OpenRoot(cfg.dir)
 	if err != nil {
 		return err
@@ -157,15 +241,20 @@ func serve(ctx context.Context, cfg config, logw io.Writer, ready func(port int)
 		return err
 	}
 
+	port := ln.Addr().(*net.TCPAddr).Port
+	app := newApp(rootFS{root: root, dotfiles: cfg.dotfiles}, cfg.password,
+		"servethis-"+strconv.Itoa(port), log.New(logw, "", log.LstdFlags))
 	srv := &http.Server{
-		Handler:           handler(root.FS(), log.New(logw, "", log.LstdFlags)),
+		Handler:           app,
 		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
 	}
+	srv.RegisterOnShutdown(app.close)
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 
-	ready(ln.Addr().(*net.TCPAddr).Port)
+	ready(port)
 
 	select {
 	case err := <-errc:
@@ -178,16 +267,81 @@ func serve(ctx context.Context, cfg config, logw io.Writer, ready func(port int)
 	return srv.Shutdown(shutdownCtx)
 }
 
-// handler serves files from fsys without caching and logs every request.
-func handler(fsys fs.FS, logger *log.Logger) http.Handler {
-	files := http.FileServerFS(fsys)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		rec.Header().Set("Cache-Control", "no-store")
-		files.ServeHTTP(rec, r)
-		logger.Printf("%s %s %d %s", r.Method, r.URL.RequestURI(), rec.status, time.Since(start).Round(time.Microsecond))
-	})
+// rootFS opens the files of an os.Root, which keeps requests (and
+// symlinks) from escaping the directory. Unlike http.FileServerFS, which
+// wraps every file in an adapter, it hands out the *os.File itself, so
+// net/http can send file contents with sendfile(2).
+//
+// Unless dotfiles is set, names starting with "." are hidden: opening one
+// fails as not found, and directory listings leave them out.
+type rootFS struct {
+	root     *os.Root
+	dotfiles bool
+}
+
+func (r rootFS) Open(name string) (http.File, error) {
+	// name is a URL path such as "/a/b"; os.Root wants "a/b".
+	name = strings.TrimPrefix(path.Clean("/"+name), "/")
+	if name == "" {
+		name = "."
+	}
+	notExist := &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	if !r.dotfiles && hasDotName(name) {
+		return nil, notExist
+	}
+
+	f, err := r.root.Open(name)
+	if errors.Is(err, syscall.ENOTDIR) {
+		return nil, notExist // a path through a file, e.g. "notes.txt/x"
+	}
+	if err != nil || r.dotfiles {
+		return f, err
+	}
+
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if info.IsDir() {
+		return noDotDir{f}, nil
+	}
+	return f, nil
+}
+
+// hasDotName reports whether any element of the slash-separated path starts
+// with ".", e.g. ".env" or "src/.git/config". The root itself is ".".
+func hasDotName(name string) bool {
+	for elem := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(elem, ".") && elem != "." {
+			return true
+		}
+	}
+	return false
+}
+
+// noDotDir is a directory whose listing leaves out names starting with ".".
+type noDotDir struct{ *os.File }
+
+func (d noDotDir) ReadDir(n int) ([]fs.DirEntry, error) {
+	return readVisible(n, d.File.ReadDir, fs.DirEntry.Name)
+}
+
+func (d noDotDir) Readdir(n int) ([]fs.FileInfo, error) {
+	return readVisible(n, d.File.Readdir, fs.FileInfo.Name)
+}
+
+// readVisible calls read and drops the entries starting with ".". With n > 0
+// it reads on until something is left, since an empty result without an
+// error would break the ReadDir contract.
+func readVisible[T any](n int, read func(int) ([]T, error), name func(T) string) ([]T, error) {
+	for {
+		list, err := read(n)
+		list = slices.DeleteFunc(list, func(e T) bool { return strings.HasPrefix(name(e), ".") })
+		if len(list) > 0 || err != nil || n <= 0 {
+			return list, err
+		}
+	}
 }
 
 // statusRecorder remembers the status code written to the response.
@@ -204,10 +358,11 @@ func (r *statusRecorder) WriteHeader(status int) {
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
-// ReadFrom passes io.Copy through to the underlying writer. The file server
+// ReadFrom passes io.Copy through to the underlying writer. ServeContent
 // copies file contents with io.CopyN, and net/http's writer implements
-// io.ReaderFrom to send files with sendfile(2); without this method the
-// wrapper would hide it and every file would be copied through a buffer.
+// io.ReaderFrom to send an *os.File (see rootFS) with sendfile(2); without
+// this method the wrapper would hide it and every file would be copied
+// through a buffer.
 func (r *statusRecorder) ReadFrom(src io.Reader) (int64, error) {
 	if rf, ok := r.ResponseWriter.(io.ReaderFrom); ok {
 		return rf.ReadFrom(src)
