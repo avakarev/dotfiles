@@ -1,0 +1,84 @@
+# shellcheck shell=bash
+# Sourced by ~/.bash/exports in both bash and zsh, after Homebrew is set up.
+#
+# Loading nvm.sh takes ~0.1s, so instead put nvm's default Node version on
+# PATH directly (node, npm, npx and global npm tools all work) and load nvm
+# itself on the first `nvm` call. If the default alias can't be resolved
+# without nvm (e.g. lts/*), nvm is loaded right away.
+
+# _nvm_newer <a> <b>: whether version a (e.g. 26.15.0) is newer than b.
+_nvm_newer() {
+    local a=$1 b=$2 x y
+    while [ -n "$a$b" ]; do
+        x=${a%%.*} y=${b%%.*}
+        [ "${x:-0}" -gt "${y:-0}" ] && return 0
+        [ "${x:-0}" -lt "${y:-0}" ] && return 1
+        case $a in *.*) a=${a#*.} ;; *) a= ;; esac
+        case $b in *.*) b=${b#*.} ;; *) b= ;; esac
+    done
+    return 1
+}
+
+# _nvm_default sets _nvm_bin to the bin dir of the installed Node version
+# that the "default" alias points to (empty for "system"). It fails when it
+# can't tell without nvm.
+_nvm_default() {
+    [ -n "${ZSH_VERSION-}" ] && setopt local_options null_glob
+    local want= dir ver best=
+    _nvm_bin=
+    [ -r "$NVM_DIR/alias/default" ] || return 1
+    read -r want <"$NVM_DIR/alias/default"
+    case $want in
+    node | stable) want= ;; # newest installed
+    system) return 0 ;;
+    v[0-9]* | [0-9]*) want=${want#v} ;;
+    *) return 1 ;;
+    esac
+    for dir in "$NVM_DIR"/versions/node/v*; do
+        [ -x "$dir/bin/node" ] || continue
+        ver=${dir##*/v}
+        if [ -n "$want" ]; then
+            case $ver in "$want" | "$want".*) ;; *) continue ;; esac
+        fi
+        if [ -z "$best" ] || _nvm_newer "$ver" "$best"; then
+            best=$ver
+        fi
+    done
+    [ -n "$best" ] || return 1
+    _nvm_bin=$NVM_DIR/versions/node/v$best/bin
+}
+
+if [ -d "$HOME/.nvm" ]; then
+    export NVM_DIR="$HOME/.nvm"
+    _nvm_sh=
+    if [ -s "$NVM_DIR/nvm.sh" ]; then
+        _nvm_sh=$NVM_DIR/nvm.sh
+    elif [ -n "$HOMEBREW_PREFIX" ] && [ -s "$HOMEBREW_PREFIX/opt/nvm/nvm.sh" ]; then
+        _nvm_sh=$HOMEBREW_PREFIX/opt/nvm/nvm.sh
+    fi
+
+    if [ -z "$_nvm_sh" ]; then
+        :
+    elif case ":$PATH:" in *":$NVM_DIR/versions/node/"*) true ;; *) false ;; esac; then
+        : # inherited from the parent shell, e.g. after `nvm use`; keep it
+    elif _nvm_default; then
+        [ -z "$_nvm_bin" ] || PATH=$_nvm_bin:$PATH
+    else
+        . "$_nvm_sh"
+    fi
+
+    # Loads the real nvm, which replaces this function, then runs it.
+    if [ -n "$_nvm_sh" ] && ! command -v nvm_version >/dev/null 2>&1; then
+        function nvm() {
+            unset -f nvm
+            if [ -s "$NVM_DIR/nvm.sh" ]; then
+                . "$NVM_DIR/nvm.sh"
+            else
+                . "$HOMEBREW_PREFIX/opt/nvm/nvm.sh"
+            fi
+            nvm "$@"
+        }
+    fi
+fi
+unset -f _nvm_newer _nvm_default
+unset _nvm_sh _nvm_bin

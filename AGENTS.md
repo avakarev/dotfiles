@@ -45,13 +45,21 @@ zsh:   ~/.zshrc -> oh-my-zsh + zsh/avakarev.zsh-theme
 bash:  ~/.bash_profile -> ~/.bashrc
                 -> ~/.bash/exports, ~/.bash/aliases   (shared with zsh)
                 -> ~/.bash/prompt, ~/.bash/colors     (bash only)
+
+~/.bash/exports -> ~/.bash/exports.d/nvm              (after Homebrew, before
+                                                       the PATH dedupe)
 ```
 
-`bash/exports` (environment, `PATH`) and `bash/aliases` (aliases, small
-functions) are sourced by **both** shells, so they must stay valid in bash and
-zsh: no zsh-only syntax (`typeset -U`, `${(u)...}`, glob qualifiers) and no
-bash-only features without a guard. Shell-specific code goes in `zshrc` or
-`bashrc`.
+`bash/exports` (environment, `PATH`), the files in `bash/exports.d/` it
+sources, and `bash/aliases` (aliases, small functions) are sourced by **both**
+shells, so they must stay valid in bash and zsh: no zsh-only syntax
+(`typeset -U`, `${(u)...}`, glob qualifiers) and no bash-only features without
+a guard. Shell-specific code goes in `zshrc` or `bashrc`.
+
+`bash/exports.d/` holds larger self-contained chunks of `exports`, each
+sourced explicitly from `exports` at the point where it has to run. They run
+in the user's shell, so they must clean up their helper functions and
+variables (`unset -f`, `unset`).
 
 In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 `zshrc` sources it.
@@ -63,6 +71,7 @@ In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 | `Makefile` | `make link` symlinks every entry in `LINKS` to `~/.<name>` |
 | `zshrc`, `zsh/` | zsh entry point, theme; `zsh/ohmyzsh` and `zsh/completions` are submodules |
 | `bashrc`, `bash_profile`, `bash/` | bash entry points and the shared `exports`/`aliases` |
+| `bash/exports.d/` | parts of `exports` kept in their own file, e.g. `nvm` (default Node on `PATH`, nvm loaded on first use) |
 | `bash/scripts/` | shell scripts, on `PATH` as `~/.bash/scripts` (e.g. `printtools` lists installed tool versions) |
 | `src/go/cmd/<name>` | Go helpers (`make -C src`, test with `make -C src test`, lint with `make -C src/go lint`); shared code in `src/go/internal/` |
 | `bin/` | build output for the Go helpers, git-ignored, on `PATH` as `~/.bin` |
