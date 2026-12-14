@@ -137,6 +137,46 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRunSymlink(t *testing.T) {
+	t.Chdir(t.TempDir())
+	target := filepath.Join("shared", fileName)
+	if err := os.Mkdir("shared", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, fileName); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := run([]string{"on"}, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Lstat(fileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s was replaced by a regular file, want the symlink kept", fileName)
+	}
+	if data := readFile(t, target); !strings.Contains(data, `"zeta": "^1.0.0"`) {
+		t.Errorf("symlink target wasn't updated:\n%s", data)
+	}
+
+	// The temporary file is created next to the target, and removed.
+	for dir, want := range map[string]int{".": 2, "shared": 1} { // . has the link and shared/
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != want {
+			t.Errorf("%s has %d entries, want %d", dir, len(entries), want)
+		}
+	}
+}
+
 func TestRunErrors(t *testing.T) {
 	t.Chdir(t.TempDir())
 

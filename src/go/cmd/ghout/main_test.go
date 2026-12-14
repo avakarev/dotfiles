@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +12,36 @@ import (
 
 	"github.com/avakarev/dotfiles/src/go/internal/term"
 )
+
+func TestParseArgs(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "."},
+		{[]string{"../repo"}, "../repo"},
+		{[]string{"--", "-dir"}, "-dir"},
+	} {
+		got, err := parseArgs(tt.args, io.Discard)
+		if err != nil || got != tt.want {
+			t.Errorf("parseArgs(%q) = %q, %v; want %q", tt.args, got, err, tt.want)
+		}
+	}
+
+	for _, tt := range []struct {
+		args []string
+		want error
+	}{
+		{[]string{"-h"}, flag.ErrHelp},
+		{[]string{"--help"}, flag.ErrHelp},
+		{[]string{"-bogus"}, errFlags},
+		{[]string{"a", "b"}, errUsage},
+	} {
+		if _, err := parseArgs(tt.args, io.Discard); !errors.Is(err, tt.want) {
+			t.Errorf("parseArgs(%q): err = %v, want %v", tt.args, err, tt.want)
+		}
+	}
+}
 
 func TestCollectUses(t *testing.T) {
 	root := t.TempDir()
@@ -138,6 +171,7 @@ func TestVersions(t *testing.T) {
 		"v4":          sha1,
 		"v4.2":        sha1,
 		"v4.2.2":      sha1,
+		"v4.3.0-rc.1": sha1, // higher, but a prerelease: v4.2.2 still wins
 		"v4.2.1":      sha2,
 		"v5.0.0":      sha3,
 		"v6.0.0-rc.1": sha4,
@@ -149,7 +183,8 @@ func TestVersions(t *testing.T) {
 		{"v4.2.1", "v4.2.1"},
 		{sha3, "v5.0.0"}, // pinned SHA
 		{strings.ToUpper(sha2), "v4.2.1"},
-		{sha4, "v6.0.0-rc.1"},
+		{sha4, "v6.0.0-rc.1"}, // only a prerelease on this commit
+		{"v4.3.0-rc.1", "v4.2.2"},
 		{"6666666666666666666666666666666666666666", "untagged"},
 		{"nightly", "nightly"}, // tag, but not semver
 		{"main", "main"},       // branch

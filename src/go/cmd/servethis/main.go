@@ -14,7 +14,8 @@
 //
 // Responses are sent with "Cache-Control: no-store", so a reload always
 // shows the current files. Requests are logged to stderr. Ctrl-C stops the
-// server.
+// server, waiting a few seconds for running downloads; a second Ctrl-C
+// exits right away.
 package main
 
 import (
@@ -78,6 +79,9 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Restore the default signal handling once the first signal arrives, so
+	// a second Ctrl-C exits right away instead of waiting for the shutdown.
+	context.AfterFunc(ctx, stop)
 
 	home, _ := os.UserHomeDir() // without a home dir the path is shown as is
 	ready := func(port int) {
@@ -199,6 +203,17 @@ func (r *statusRecorder) WriteHeader(status int) {
 
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// ReadFrom passes io.Copy through to the underlying writer. The file server
+// copies file contents with io.CopyN, and net/http's writer implements
+// io.ReaderFrom to send files with sendfile(2); without this method the
+// wrapper would hide it and every file would be copied through a buffer.
+func (r *statusRecorder) ReadFrom(src io.Reader) (int64, error) {
+	if rf, ok := r.ResponseWriter.(io.ReaderFrom); ok {
+		return rf.ReadFrom(src)
+	}
+	return io.Copy(r.ResponseWriter, src)
+}
 
 // serverURLs returns the URLs the server listening on host:port is
 // reachable at, the first one being the one to open in the browser. For a

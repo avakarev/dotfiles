@@ -13,6 +13,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -49,10 +51,22 @@ var (
 
 const lsRemoteTimeout = 30 * time.Second
 
+var (
+	errUsage = errors.New("usage: ghout [repo-dir]")
+	// errFlags means the flag package already reported the problem.
+	errFlags = errors.New("invalid flags")
+)
+
 func main() {
-	root := "."
-	if len(os.Args) > 1 {
-		root = os.Args[1]
+	root, err := parseArgs(os.Args[1:], os.Stderr)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return
+	case errors.Is(err, errFlags):
+		os.Exit(2)
+	case err != nil:
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
 	}
 
 	uses, err := collectUses(filepath.Join(root, ".github", "workflows"))
@@ -63,6 +77,33 @@ func main() {
 
 	if !printVersions(uses) {
 		os.Exit(1)
+	}
+}
+
+// parseArgs returns the repo dir from the command line ("." by default).
+// Flag errors and -h are reported to stderr by the flag package; a dir
+// starting with "-" can be passed after "--".
+func parseArgs(args []string, stderr io.Writer) (string, error) {
+	flags := flag.NewFlagSet("ghout", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() {
+		_, _ = fmt.Fprintln(flags.Output(), errUsage)
+	}
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return "", err
+		}
+		return "", fmt.Errorf("%w: %w", errFlags, err)
+	}
+
+	switch flags.NArg() {
+	case 0:
+		return ".", nil
+	case 1:
+		return flags.Arg(0), nil
+	default:
+		return "", errUsage
 	}
 }
 
@@ -296,7 +337,9 @@ func parseLsRemote(out string) map[string]string {
 }
 
 // currentVersion returns the most specific semver tag pointing at the same
-// commit as ref. A floating tag like "v4" resolves to e.g. "v4.2.2".
+// commit as ref. A floating tag like "v4" resolves to e.g. "v4.2.2". Stable
+// releases win over prereleases on the same commit (v4.2.2 over a higher
+// v4.3.0-rc.1); a prerelease is only shown when nothing else is tagged there.
 func currentVersion(ref string, tags map[string]string) string {
 	commit, isTag := tags[ref]
 	switch {
@@ -307,14 +350,23 @@ func currentVersion(ref string, tags map[string]string) string {
 		return ref // branch or unknown ref
 	}
 
-	best := ""
+	best, bestStable := "", ""
 	for tag, sha := range tags {
-		if strings.EqualFold(sha, commit) && semver.IsValid(normalize(tag)) && newer(tag, best) {
+		v := normalize(tag)
+		if !strings.EqualFold(sha, commit) || !semver.IsValid(v) {
+			continue
+		}
+		if newer(tag, best) {
 			best = tag
+		}
+		if semver.Prerelease(v) == "" && newer(tag, bestStable) {
+			bestStable = tag
 		}
 	}
 
 	switch {
+	case bestStable != "":
+		return bestStable
 	case best != "":
 		return best
 	case isTag:

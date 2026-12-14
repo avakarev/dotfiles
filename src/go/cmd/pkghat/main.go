@@ -264,8 +264,12 @@ func detectIndent(data []byte) string {
 
 // writeFileAtomic replaces path with data, keeping its permissions. It writes
 // to a temporary file in the same directory and renames it over path, so an
-// interrupted run never leaves a truncated file behind.
+// interrupted run never leaves a truncated file behind. If path is a
+// symlink, the file it points to is replaced and the link is kept.
 func writeFileAtomic(path string, data []byte) (err error) {
+	if path, err = filepath.EvalSymlinks(path); err != nil {
+		return err
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return err
@@ -286,6 +290,11 @@ func writeFileAtomic(path string, data []byte) (err error) {
 		return err
 	}
 	if err = tmp.Chmod(info.Mode().Perm()); err != nil {
+		return err
+	}
+	// Flush the data to disk before the rename makes it visible; otherwise
+	// a crash right after could leave an empty file in place of the old one.
+	if err = tmp.Sync(); err != nil {
 		return err
 	}
 	if err = tmp.Close(); err != nil {

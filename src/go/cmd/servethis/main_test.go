@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -243,6 +244,44 @@ func TestServe(t *testing.T) {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("log is missing %q:\n%s", want, logs.String())
 		}
+	}
+}
+
+// readerFromWriter is a ResponseWriter that, like net/http's, implements
+// io.ReaderFrom, and records whether it was used.
+type readerFromWriter struct {
+	*httptest.ResponseRecorder
+	used bool
+}
+
+func (w *readerFromWriter) ReadFrom(src io.Reader) (int64, error) {
+	w.used = true
+	return io.Copy(w.ResponseRecorder, src)
+}
+
+func TestStatusRecorderReadFrom(t *testing.T) {
+	// io.CopyN, as used by the file server, wraps the file in a LimitedReader.
+	copyN := func(w io.Writer) {
+		t.Helper()
+		if _, err := io.CopyN(w, strings.NewReader("hello"), 5); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	inner := &readerFromWriter{ResponseRecorder: httptest.NewRecorder()}
+	copyN(&statusRecorder{ResponseWriter: inner, status: http.StatusOK})
+	if !inner.used {
+		t.Error("io.CopyN didn't reach the underlying writer's ReadFrom")
+	}
+	if got := inner.Body.String(); got != "hello" {
+		t.Errorf("body = %q, want hello", got)
+	}
+
+	// Without ReadFrom underneath, it falls back to a plain copy.
+	plain := httptest.NewRecorder()
+	copyN(&statusRecorder{ResponseWriter: plain, status: http.StatusOK})
+	if got := plain.Body.String(); got != "hello" {
+		t.Errorf("fallback body = %q, want hello", got)
 	}
 }
 
