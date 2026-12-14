@@ -5,24 +5,35 @@ COLOR_BLUE='\033[0;34m'
 
 platform=$(uname)
 
+# Prints the distro ID followed by the IDs it derives from (ID_LIKE), e.g.
+# "linuxmint ubuntu debian". Unlike lsb_release this is always available.
+distro_ids() {
+    local file
+    for file in /etc/os-release /usr/lib/os-release; do
+        if [ -r "$file" ]; then
+            (. "$file" && echo "$ID $ID_LIKE")
+            return
+        fi
+    done
+}
+
 if [[ "$platform" == 'Darwin' ]]; then
     printf "===> ${COLOR_BLUE}brew${COLOR_NONE} outdated\n"
-    brew up >/dev/null 2>&1
+    brew update >/dev/null 2>&1
     brew outdated
     printf "===> brew ${COLOR_BLUE}cask${COLOR_NONE} outdated\n"
     brew outdated --cask --greedy
 elif [[ "$platform" == 'Linux' ]]; then
-    distro=$(lsb_release -si)
-    case "$distro" in
-    "Ubuntu" | "LinuxMint" | "Debian")
+    case " $(distro_ids) " in
+    *" debian "* | *" ubuntu "*)
         printf "===> ${COLOR_BLUE}update && list${COLOR_NONE}\n"
         sudo apt update && apt list --upgradable
         ;;
-    "Fedora")
-        # TODO: yum
+    *" fedora "*)
+        # TODO: dnf
         ;;
     *)
-        # TODO: echo "Unkown package manager"
+        # TODO: echo "Unknown package manager"
         ;;
     esac
 fi
