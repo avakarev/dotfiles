@@ -24,16 +24,16 @@ DISABLE_UPDATE_PROMPT=true
 DISABLE_AUTO_UPDATE=true
 
 # Load plugins from ~/.zsh/ohmyzsh/plugins/
-plugins=(
+# plugins=(
   # aws
-  command-not-found
+  # command-not-found
   # docker
   # docker-compose
   # helm
   # kubectl
   # kubectx
   # nvm
-)
+# )
 
 source $ZSH/oh-my-zsh.sh
 
