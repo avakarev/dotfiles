@@ -1,0 +1,42 @@
+# shellcheck shell=bash
+# Sourced by ~/.bash/exports in both bash and zsh, as the last step of
+# setting up the environment.
+#
+# A shell started from another one (`up`, tmux, a nested shell) inherits a
+# PATH that already has the entries exports adds, and `brew shellenv`
+# prepends its paths on every run. This drops the repeats from PATH and
+# INFOPATH.
+
+# _dedupe_list <list> sets _deduped to the colon-separated <list> without
+# repeated entries, keeping the first occurrence of each, so the order
+# stays as set up before. An empty entry is kept too, as it means something
+# ("current directory" in PATH, "the defaults" in INFOPATH).
+_dedupe_list() {
+    local rest=$1 entry seen=: n=0
+    _deduped=
+    [ -n "$rest" ] || return 0
+    while :; do
+        entry=${rest%%:*}
+        case $seen in
+        *":$entry:"*) ;;
+        *)
+            seen=$seen$entry:
+            if [ "$n" -eq 0 ]; then _deduped=$entry; else _deduped=$_deduped:$entry; fi
+            n=1
+            ;;
+        esac
+        case $rest in
+        *:*) rest=${rest#*:} ;;
+        *) break ;;
+        esac
+    done
+}
+
+_dedupe_list "$PATH"
+export PATH="$_deduped"
+if [ -n "${INFOPATH-}" ]; then # prepended to by `brew shellenv`
+    _dedupe_list "$INFOPATH"
+    export INFOPATH="$_deduped"
+fi
+unset -f _dedupe_list
+unset _deduped

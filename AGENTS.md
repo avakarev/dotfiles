@@ -46,8 +46,8 @@ bash:  ~/.bash_profile -> ~/.bashrc
                 -> ~/.bash/exports, ~/.bash/aliases   (shared with zsh)
                 -> ~/.bash/prompt, ~/.bash/colors     (bash only)
 
-~/.bash/exports -> ~/.bash/exports.d/nvm              (after Homebrew, before
-                                                       the PATH dedupe)
+~/.bash/exports -> ~/.bash/exports.d/nvm              (after Homebrew)
+                -> ~/.bash/exports.d/path-dedupe      (last)
 ```
 
 `bash/exports` (environment, `PATH`), the files in `bash/exports.d/` it
@@ -71,7 +71,7 @@ In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 | `Makefile` | `make link` symlinks every entry in `LINKS` to `~/.<name>` |
 | `zshrc`, `zsh/` | zsh entry point, theme; `zsh/ohmyzsh` and `zsh/completions` are submodules |
 | `bashrc`, `bash_profile`, `bash/` | bash entry points and the shared `exports`/`aliases` |
-| `bash/exports.d/` | parts of `exports` kept in their own file, e.g. `nvm` (default Node on `PATH`, nvm loaded on first use) |
+| `bash/exports.d/` | parts of `exports` kept in their own file: `nvm` (default Node on `PATH`, nvm loaded on first use), `path-dedupe` (drops repeated `PATH`/`INFOPATH` entries) |
 | `bash/scripts/` | shell scripts, on `PATH` as `~/.bash/scripts` (e.g. `printtools` lists installed tool versions) |
 | `src/go/cmd/<name>` | Go helpers (`make -C src`, test with `make -C src test`, lint with `make -C src/go lint`); shared code in `src/go/internal/` |
 | `bin/` | build output for the Go helpers, git-ignored, on `PATH` as `~/.bin` |
