@@ -1,12 +1,17 @@
 # Bash shortcuts
 
 alias less="less -r"
-alias la="ls -lhGAp"
+# Colored ls. GNU ls (Linux) uses --color; BSD/macOS ls uses -G, which in GNU
+# ls means "no group column". Only GNU ls knows --version.
+if command ls --version >/dev/null 2>&1; then
+    alias ls="ls -p --color=auto" # -p list directories with '/'
+else
+    alias ls="ls -pG"
+fi
+# The aliases below expand through the ls alias above, so they get -p and color.
+alias la="ls -lhA"
 alias l1="find . -maxdepth 1 -name '[^.]*'"
-# alias l1="la [^.]*"
-alias ls="ls -pG"  # -p list directories with '/'
-alias l="ls -lhGt" # -l long listing, most recent first
-                   # -G color
+alias l="ls -lht"  # -l long listing, most recent first
 alias lt='ls -Alhtr'
 # list dotfiles: usage lh [path/to/dir]
 alias lh='fn_lh(){ ls -lAp $1 | awk '\''{print $9" "$10" "$11}'\'' | egrep "^\."; }; fn_lh'
