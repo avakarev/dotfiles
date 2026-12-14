@@ -19,9 +19,9 @@ unset dir
 # Path to your oh-my-zsh installation
 export ZSH=$HOME/.zsh/ohmyzsh
 
-# Disable automatic upgrades
-DISABLE_UPDATE_PROMPT=true
-DISABLE_AUTO_UPDATE=true
+# Disable automatic upgrades: oh-my-zsh is a submodule, updated with
+# `git submodule update --remote zsh/ohmyzsh` (`git sp` updates all of them)
+zstyle ':omz:update' mode disabled
 
 # Load plugins from ~/.zsh/ohmyzsh/plugins/
 # plugins=(
