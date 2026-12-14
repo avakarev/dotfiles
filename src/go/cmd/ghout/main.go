@@ -1,5 +1,6 @@
-// Command ghout lists all actions referenced via `jobs.<id>.steps[].uses` in
-// GitHub workflow files, together with their current and latest versions.
+// Command ghout lists all actions (`jobs.<id>.steps[].uses`) and reusable
+// workflows (`jobs.<id>.uses`) referenced in GitHub workflow files, together
+// with their current and latest versions.
 //
 // Usage:
 //
@@ -10,11 +11,11 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,11 +28,14 @@ import (
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/mod/semver"
+
+	"github.com/avakarev/dotfiles/src/go/internal/term"
 )
 
 // workflow models only the parts of a workflow file we care about.
 type workflow struct {
 	Jobs map[string]struct {
+		Uses  string `yaml:"uses"` // reusable workflow
 		Steps []struct {
 			Uses string `yaml:"uses"`
 		} `yaml:"steps"`
@@ -73,6 +77,13 @@ func collectUses(dir string) ([]string, error) {
 		}
 		files = append(files, matches...)
 	}
+	if len(files) == 0 {
+		// Glob doesn't report a missing directory, so say what's wrong.
+		if _, err := os.Stat(dir); err != nil { // #nosec G703 -- the user-selected repo dir is the point
+			return nil, err
+		}
+		return nil, fmt.Errorf("no workflow files (*.yml, *.yaml) in %s", dir)
+	}
 
 	seen := make(map[string]struct{})
 	for _, file := range files {
@@ -87,6 +98,9 @@ func collectUses(dir string) ([]string, error) {
 		}
 
 		for _, job := range wf.Jobs {
+			if job.Uses != "" {
+				seen[job.Uses] = struct{}{}
+			}
 			for _, step := range job.Steps {
 				if step.Uses != "" {
 					seen[step.Uses] = struct{}{}
@@ -95,13 +109,7 @@ func collectUses(dir string) ([]string, error) {
 		}
 	}
 
-	uses := make([]string, 0, len(seen))
-	for u := range seen {
-		uses = append(uses, u)
-	}
-	slices.Sort(uses)
-
-	return uses, nil
+	return slices.Sorted(maps.Keys(seen)), nil
 }
 
 // printVersions resolves current/latest versions for each `uses` value and
@@ -115,7 +123,7 @@ func printVersions(uses []string) bool {
 	}
 	results := make(map[string]*result)
 	for _, u := range uses {
-		if repo, _, ok := parseUses(u); ok {
+		if _, repo, _, ok := parseUses(u); ok {
 			results[repo] = &result{}
 		}
 	}
@@ -129,15 +137,14 @@ func printVersions(uses []string) bool {
 	wg.Wait()
 
 	ok := true
-	color := colorEnabled(os.Stdout)
+	color := term.ColorEnabled(os.Stdout)
 	rows := [][]string{{"ACTION", "CURRENT", "LATEST", "LATEST SHA"}}
 	colors := []string{""} // per-row color of the CURRENT cell
 	for _, u := range uses {
-		repo, ref, valid := parseUses(u)
+		name, repo, ref, valid := parseUses(u)
 		if !valid {
 			continue // local (./...) or docker:// actions have no upstream tags
 		}
-		name := u[:strings.LastIndex(u, "@")]
 
 		res := results[repo]
 		if res.err != nil {
@@ -173,9 +180,6 @@ func printVersions(uses []string) bool {
 const (
 	currentCol = 1 // index of the CURRENT column
 	colGap     = 2 // spaces between columns
-	ansiRed    = "\x1b[31m"
-	ansiYellow = "\x1b[33m"
-	ansiReset  = "\x1b[0m"
 )
 
 // writeTable writes rows as space-aligned columns, wrapping the CURRENT cell
@@ -195,8 +199,8 @@ func writeTable(w io.Writer, rows [][]string, colors []string) error {
 	var b strings.Builder
 	for r, row := range rows {
 		for i, cell := range row {
-			if i == currentCol && colors[r] != "" {
-				b.WriteString(colors[r] + cell + ansiReset)
+			if i == currentCol {
+				b.WriteString(term.Colorize(colors[r], cell))
 			} else {
 				b.WriteString(cell)
 			}
@@ -211,15 +215,6 @@ func writeTable(w io.Writer, rows [][]string, colors []string) error {
 	return err
 }
 
-// colorEnabled reports whether f is a terminal and NO_COLOR is unset.
-func colorEnabled(f *os.File) bool {
-	if os.Getenv("NO_COLOR") != "" {
-		return false
-	}
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
-}
-
 // bumpColor returns red for a major update, yellow for minor/patch, and ""
 // when current is up to date or either version isn't semver.
 func bumpColor(current, latest string) string {
@@ -228,29 +223,31 @@ func bumpColor(current, latest string) string {
 		return ""
 	}
 	if semver.Major(cur) != semver.Major(lat) {
-		return ansiRed
+		return term.Red
 	}
-	return ansiYellow
+	return term.Yellow
 }
 
-// parseUses splits `owner/repo[/path]@ref` into "owner/repo" and ref.
-func parseUses(u string) (repo, ref string, ok bool) {
+// parseUses splits `owner/repo[/path]@ref` into the action name (everything
+// before "@"), "owner/repo" and ref.
+func parseUses(u string) (name, repo, ref string, ok bool) {
 	at := strings.LastIndex(u, "@")
 	if at < 0 || strings.HasPrefix(u, "./") || strings.HasPrefix(u, "docker://") {
-		return "", "", false
+		return "", "", "", false
 	}
 
-	parts := strings.SplitN(u[:at], "/", 3)
+	name = u[:at]
+	parts := strings.SplitN(name, "/", 3)
 	if len(parts) < 2 {
-		return "", "", false
+		return "", "", "", false
 	}
 
 	repo = parts[0] + "/" + parts[1]
 	if !repoRe.MatchString(repo) {
-		return "", "", false
+		return "", "", "", false
 	}
 
-	return repo, u[at+1:], true
+	return name, repo, u[at+1:], true
 }
 
 // listTags returns a map of tag name -> commit SHA for a GitHub repo.
@@ -269,10 +266,15 @@ func listTags(repo string) (map[string]string, error) {
 		return nil, fmt.Errorf("git ls-remote: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 
+	return parseLsRemote(string(out)), nil
+}
+
+// parseLsRemote parses `git ls-remote --tags` output into a map of tag name
+// -> commit SHA.
+func parseLsRemote(out string) map[string]string {
 	tags := make(map[string]string)
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		sha, ref, found := strings.Cut(sc.Text(), "\t")
+	for line := range strings.Lines(out) {
+		sha, ref, found := strings.Cut(strings.TrimRight(line, "\r\n"), "\t")
 		if !found {
 			continue
 		}
@@ -290,7 +292,7 @@ func listTags(repo string) (map[string]string, error) {
 		}
 	}
 
-	return tags, sc.Err()
+	return tags
 }
 
 // currentVersion returns the most specific semver tag pointing at the same

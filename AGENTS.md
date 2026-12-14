@@ -64,7 +64,7 @@ In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 | `zshrc`, `zsh/` | zsh entry point, theme; `zsh/ohmyzsh` and `zsh/completions` are submodules |
 | `bashrc`, `bash_profile`, `bash/` | bash entry points and the shared `exports`/`aliases` |
 | `bash/scripts/` | small shell/Node scripts, on `PATH` as `~/.bash/scripts` |
-| `src/go/cmd/<name>` | Go helpers (`make -C src`, lint with `make -C src/go lint`) |
+| `src/go/cmd/<name>` | Go helpers (`make -C src`, test with `make -C src test`, lint with `make -C src/go lint`); shared code in `src/go/internal/` |
 | `bin/` | build output for the Go helpers, git-ignored, on `PATH` as `~/.bin` |
 | `gitconfig`, `gitignore-global`, `gitattributes-global` | global git config |
 | `ignore` | global ignore file for ripgrep (`~/.ignore`) |

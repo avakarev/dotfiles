@@ -1,10 +1,16 @@
 default: build
+.PHONY: default
 
 build-go:
-	@make -C go
+	@$(MAKE) -C go
+.PHONY: build-go
 
 build-go-%:
-	@make -C go build-$*
+	@$(MAKE) -C go build-$*
 
 build: build-go
 .PHONY: build
+
+test:
+	@$(MAKE) -C go test
+.PHONY: test

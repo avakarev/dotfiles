@@ -1,0 +1,222 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/avakarev/dotfiles/src/go/internal/term"
+)
+
+func TestCollectUses(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".github", "workflows")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ci.yml", `
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+      - uses: actions/setup-go@v5
+  release:
+    uses: octo/shared/.github/workflows/release.yml@v1
+  local:
+    uses: ./.github/workflows/local.yml
+`)
+	write("lint.yaml", `
+jobs:
+  lint:
+    steps:
+      - uses: actions/checkout@v4
+      - uses: golangci/golangci-lint-action@v8
+`)
+	write("notes.txt", "jobs: {}")
+
+	got, err := collectUses(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"./.github/workflows/local.yml",
+		"actions/checkout@v4",
+		"actions/setup-go@v5",
+		"golangci/golangci-lint-action@v8",
+		"octo/shared/.github/workflows/release.yml@v1",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("collectUses =\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestCollectUsesErrors(t *testing.T) {
+	if _, err := collectUses(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("missing directory: want error")
+	}
+	if _, err := collectUses(t.TempDir()); err == nil || !strings.Contains(err.Error(), "no workflow files") {
+		t.Errorf("empty directory: err = %v, want \"no workflow files\"", err)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bad.yml"), []byte("jobs: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collectUses(dir); err == nil {
+		t.Error("invalid YAML: want error")
+	}
+}
+
+func TestParseUses(t *testing.T) {
+	tests := []struct {
+		in              string
+		name, repo, ref string
+		ok              bool
+	}{
+		{"actions/checkout@v4", "actions/checkout", "actions/checkout", "v4", true},
+		{"github/codeql-action/init@v3", "github/codeql-action/init", "github/codeql-action", "v3", true},
+		{"octo/shared/.github/workflows/r.yml@main", "octo/shared/.github/workflows/r.yml", "octo/shared", "main", true},
+		{"./.github/actions/local", "", "", "", false},
+		{"./local@v1", "", "", "", false},
+		{"docker://alpine:3.20@sha256:abc", "", "", "", false},
+		{"checkout@v4", "", "", "", false},
+		{"actions/checkout", "", "", "", false},
+		{"-bad/x@v1", "-bad/x", "-bad/x", "v1", true}, // valid per repoRe, git gets a full URL
+		{"a b/c@v1", "", "", "", false},
+	}
+	for _, tt := range tests {
+		name, repo, ref, ok := parseUses(tt.in)
+		if name != tt.name || repo != tt.repo || ref != tt.ref || ok != tt.ok {
+			t.Errorf("parseUses(%q) = %q, %q, %q, %v; want %q, %q, %q, %v",
+				tt.in, name, repo, ref, ok, tt.name, tt.repo, tt.ref, tt.ok)
+		}
+	}
+}
+
+const (
+	sha1 = "1111111111111111111111111111111111111111"
+	sha2 = "2222222222222222222222222222222222222222"
+	sha3 = "3333333333333333333333333333333333333333"
+	sha4 = "4444444444444444444444444444444444444444"
+	sha5 = "5555555555555555555555555555555555555555"
+)
+
+func TestParseLsRemote(t *testing.T) {
+	out := strings.Join([]string{
+		sha4 + "\trefs/tags/v1.0.0",      // annotated: tag object ...
+		sha1 + "\trefs/tags/v1.0.0^{}",   // ... and the commit it points to
+		sha1 + "\trefs/tags/v1",          // lightweight
+		sha2 + "\trefs/heads/main",       // not a tag
+		"garbage",                        // ignored
+		sha3 + "\trefs/tags/v2.0.0-rc.1", // last line without newline
+	}, "\n")
+
+	got := parseLsRemote(out)
+	want := map[string]string{"v1.0.0": sha1, "v1": sha1, "v2.0.0-rc.1": sha3}
+	if len(got) != len(want) {
+		t.Fatalf("parseLsRemote = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("parseLsRemote[%q] = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+func TestVersions(t *testing.T) {
+	tags := map[string]string{
+		"v4":          sha1,
+		"v4.2":        sha1,
+		"v4.2.2":      sha1,
+		"v4.2.1":      sha2,
+		"v5.0.0":      sha3,
+		"v6.0.0-rc.1": sha4,
+		"nightly":     sha5,
+	}
+
+	for _, tt := range []struct{ ref, want string }{
+		{"v4", "v4.2.2"}, // floating tag resolves to the most specific one
+		{"v4.2.1", "v4.2.1"},
+		{sha3, "v5.0.0"}, // pinned SHA
+		{strings.ToUpper(sha2), "v4.2.1"},
+		{sha4, "v6.0.0-rc.1"},
+		{"6666666666666666666666666666666666666666", "untagged"},
+		{"nightly", "nightly"}, // tag, but not semver
+		{"main", "main"},       // branch
+	} {
+		if got := currentVersion(tt.ref, tags); got != tt.want {
+			t.Errorf("currentVersion(%q) = %q, want %q", tt.ref, got, tt.want)
+		}
+	}
+
+	if got := latestVersion(tags); got != "v5.0.0" {
+		t.Errorf("latestVersion = %q, want v5.0.0 (prereleases are skipped)", got)
+	}
+	if got := latestVersion(map[string]string{"nightly": sha1}); got != "-" {
+		t.Errorf("latestVersion without semver tags = %q, want -", got)
+	}
+	if got := latestVersion(map[string]string{"1.2.3": sha1, "1.10.0": sha2}); got != "1.10.0" {
+		t.Errorf("latestVersion without v prefix = %q, want 1.10.0", got)
+	}
+}
+
+func TestNewer(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		want bool
+	}{
+		{"v1.0.0", "", true},
+		{"v1.2.0", "v1.10.0", false},
+		{"v1.10.0", "v1.2.0", true},
+		{"v4.0.0", "v4", true}, // equal version, more specific wins
+		{"v4", "v4.0.0", false},
+	} {
+		if got := newer(tt.a, tt.b); got != tt.want {
+			t.Errorf("newer(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
+func TestBumpColor(t *testing.T) {
+	for _, tt := range []struct{ current, latest, want string }{
+		{"v4.2.2", "v4.2.2", ""},
+		{"v5.0.0", "v4.2.2", ""},
+		{"v4.2.1", "v4.2.2", term.Yellow},
+		{"v4.1.0", "v4.2.0", term.Yellow},
+		{"v4.2.2", "v5.0.0", term.Red},
+		{"main", "v5.0.0", ""},
+		{"v4.2.2", "-", ""},
+	} {
+		if got := bumpColor(tt.current, tt.latest); got != tt.want {
+			t.Errorf("bumpColor(%q, %q) = %q, want %q", tt.current, tt.latest, got, tt.want)
+		}
+	}
+}
+
+func TestWriteTable(t *testing.T) {
+	rows := [][]string{
+		{"ACTION", "CURRENT", "LATEST"},
+		{"actions/checkout", "v4.2.2", "v5.0.0"},
+		{"a/b", "ü", "v1"},
+	}
+	var b strings.Builder
+	if err := writeTable(&b, rows, []string{"", term.Red, ""}); err != nil {
+		t.Fatal(err)
+	}
+	want := "ACTION            CURRENT  LATEST\n" +
+		"actions/checkout  " + term.Red + "v4.2.2" + term.Reset + "   v5.0.0\n" +
+		"a/b               ü        v1\n"
+	if b.String() != want {
+		t.Errorf("writeTable =\n%q\nwant\n%q", b.String(), want)
+	}
+}

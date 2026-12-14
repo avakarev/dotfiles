@@ -6,6 +6,7 @@
 // Usage:
 //
 //	glci <job-log-file>
+//	glci - < job.log
 //
 // Per-command timing needs the per-line timestamps GitLab adds when the
 // FF_TIMESTAMPS feature flag is on. Without them only section timing (1s
@@ -16,8 +17,8 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -27,6 +28,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/avakarev/dotfiles/src/go/internal/term"
 )
 
 type kind int
@@ -84,20 +87,26 @@ type parser struct {
 	stack         []*node // stack[0] is the root
 	now           time.Time
 	pendingHeader *node // section waiting for its header text
-	modeKnown     bool
 }
 
-func parse(r io.Reader) (*job, error) {
-	root := &node{kind: kindRoot}
-	p := &parser{job: &job{root: root}, stack: []*node{root}}
+// detectLines is how many non-blank lines are checked for timestamps, so a
+// log pasted together with some untimestamped text on top is still detected.
+const detectLines = 20
 
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
-	for sc.Scan() {
-		p.line(sc.Text())
-	}
-	if err := sc.Err(); err != nil {
+func parse(r io.Reader) (*job, error) {
+	// Logs are read whole: it keeps mode detection simple and there is no
+	// line length limit (single lines of a job log can be huge).
+	data, err := io.ReadAll(r)
+	if err != nil {
 		return nil, err
+	}
+	log := string(data)
+
+	root := &node{kind: kindRoot}
+	p := &parser{job: &job{root: root, timestamped: hasTimestamps(log)}, stack: []*node{root}}
+
+	for line := range strings.Lines(log) {
+		p.line(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"))
 	}
 
 	// Close whatever is still open (truncated or cancelled jobs).
@@ -109,16 +118,27 @@ func parse(r io.Reader) (*job, error) {
 	return p.job, nil
 }
 
+// hasTimestamps reports whether any of the first non-blank lines of log has
+// the FF_TIMESTAMPS prefix.
+func hasTimestamps(log string) bool {
+	checked := 0
+	for line := range strings.Lines(log) {
+		line = strings.TrimRight(line, "\r\n")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if tsLineRe.MatchString(line) {
+			return true
+		}
+		if checked++; checked >= detectLines {
+			return false
+		}
+	}
+	return false
+}
+
 // line handles one physical line of the log file.
 func (p *parser) line(s string) {
-	if !p.modeKnown {
-		if strings.TrimSpace(s) == "" {
-			return
-		}
-		p.job.timestamped = tsLineRe.MatchString(s)
-		p.modeKnown = true
-	}
-
 	content := s
 	if p.job.timestamped {
 		if m := tsLineRe.FindStringSubmatch(s); m != nil {
@@ -141,8 +161,13 @@ func (p *parser) line(s string) {
 	}
 }
 
+// tick advances the clock to ts. The clock never goes backwards, so a line
+// that is out of order (batched output, clock skew) can't produce negative
+// durations.
 func (p *parser) tick(ts time.Time) {
-	p.now = ts
+	if ts.After(p.now) {
+		p.now = ts
+	}
 	if p.job.first.IsZero() || ts.Before(p.job.first) {
 		p.job.first = ts
 	}
@@ -298,11 +323,8 @@ func (p *parser) buildStep(prefix, text string) {
 }
 
 const (
-	maxLabel   = 110
-	topN       = 5
-	ansiRed    = "\x1b[31m"
-	ansiYellow = "\x1b[33m"
-	ansiReset  = "\x1b[0m"
+	maxLabel = 110
+	topN     = 5
 )
 
 type row struct {
@@ -346,9 +368,9 @@ func render(w io.Writer, j *job, color bool) error {
 		if color {
 			switch {
 			case pc >= 25:
-				r.color = ansiRed
+				r.color = term.Red
 			case pc >= 10:
-				r.color = ansiYellow
+				r.color = term.Yellow
 			}
 		}
 		return r
@@ -397,10 +419,7 @@ func writeRows(b *strings.Builder, rows []row) {
 		wp = max(wp, len(r.pct))
 	}
 	for _, r := range rows {
-		nums := fmt.Sprintf("%*s  %*s", wd, r.dur, wp, r.pct)
-		if r.color != "" {
-			nums = r.color + nums + ansiReset
-		}
+		nums := term.Colorize(r.color, fmt.Sprintf("%*s  %*s", wd, r.dur, wp, r.pct))
 		fmt.Fprintf(b, "%*s  %s  %s\n", wo, r.offset, nums, r.label)
 	}
 }
@@ -423,16 +442,15 @@ func truncate(s string, n int) string {
 }
 
 func fmtDur(d time.Duration) string {
-	switch {
-	case d < time.Minute:
+	// Round before picking the unit, so 59.96s prints as 1m00s, not 60.0s.
+	if d = d.Round(100 * time.Millisecond); d < time.Minute {
 		return fmt.Sprintf("%.1fs", d.Seconds())
-	case d < time.Hour:
-		s := int(d.Round(time.Second).Seconds())
-		return fmt.Sprintf("%dm%02ds", s/60, s%60)
-	default:
-		s := int(d.Round(time.Second).Seconds())
-		return fmt.Sprintf("%dh%02dm%02ds", s/3600, s/60%60, s%60)
 	}
+	s := int(d.Round(time.Second).Seconds())
+	if s < 3600 {
+		return fmt.Sprintf("%dm%02ds", s/60, s%60)
+	}
+	return fmt.Sprintf("%dh%02dm%02ds", s/3600, s/60%60, s%60)
 }
 
 func fmtOffset(d time.Duration) string {
@@ -443,40 +461,42 @@ func fmtOffset(d time.Duration) string {
 	return fmt.Sprintf("+%d:%02d", s/60, s%60)
 }
 
-// colorEnabled reports whether f is a terminal and NO_COLOR is unset.
-func colorEnabled(f *os.File) bool {
-	if os.Getenv("NO_COLOR") != "" {
-		return false
-	}
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
-}
+var errUsage = errors.New("usage: glci <job-log-file | ->")
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: glci <job-log-file>")
-		os.Exit(2)
-	}
-
-	f, err := os.Open(os.Args[1]) // #nosec G304 G703 -- reading the user-selected log file is the point
-	if err != nil {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout, term.ColorEnabled(os.Stdout)); err != nil {
+		if errors.Is(err, errUsage) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 		fmt.Fprintln(os.Stderr, "glci:", err)
 		os.Exit(1)
 	}
-	defer func() { _ = f.Close() }()
+}
 
-	j, err := parse(f)
+// run analyzes the log file named by args[0], or stdin when it is "-".
+func run(args []string, stdin io.Reader, w io.Writer, color bool) error {
+	if len(args) != 1 {
+		return errUsage
+	}
+
+	r := stdin
+	if args[0] != "-" {
+		f, err := os.Open(args[0]) // #nosec G304 G703 -- reading the user-selected log file is the point
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		r = f
+	}
+
+	j, err := parse(r)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "glci:", err)
-		os.Exit(1)
+		return err
 	}
 	if j.first.IsZero() {
-		fmt.Fprintln(os.Stderr, "glci: no timestamps or section markers found, is this a GitLab job log?")
-		os.Exit(1)
+		return errors.New("no timestamps or section markers found, is this a GitLab job log?")
 	}
 
-	if err := render(os.Stdout, j, colorEnabled(os.Stdout)); err != nil {
-		fmt.Fprintln(os.Stderr, "glci:", err)
-		os.Exit(1)
-	}
+	return render(w, j, color)
 }

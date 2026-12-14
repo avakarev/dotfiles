@@ -6,12 +6,7 @@ linters:
     - staticcheck
     - revive
     - gosec
-    - testifylint
   settings:
-    testifylint:
-      enable-all: true
-      disable:
-        - require-error
     revive:
       # https://revive.run/docs#recommended-configuration
       severity: warning

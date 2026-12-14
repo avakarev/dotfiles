@@ -7,10 +7,11 @@
 //	pkghat off
 //	pkghat on
 //
-// "off" strips a leading "^" from every version. "on" adds one only to exact
-// semver versions (e.g. 1.2.3); other ranges, tags, URLs and protocols are
-// left untouched. Key order is preserved and the file is rewritten with
-// 2-space indentation.
+// "on" adds a "^" to exact semver versions (e.g. 1.2.3 becomes ^1.2.3) and
+// "off" undoes that (^1.2.3 becomes 1.2.3). Other ranges, tags, URLs and
+// protocols are left untouched. Key order and the file's indentation are
+// preserved, and the file is only rewritten (atomically) when something
+// changed.
 package main
 
 import (
@@ -18,7 +19,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -185,7 +188,7 @@ func marshalNoEscape(v any) ([]byte, error) {
 }
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		if errors.Is(err, errUsage) {
 			os.Exit(2)
@@ -194,27 +197,22 @@ func main() {
 	}
 }
 
-func run(args []string) error {
+func run(args []string, w io.Writer) error {
 	if len(args) != 1 {
 		return errUsage
 	}
 
 	var (
 		transform func(string) string
-		message   string
+		verb      string
 	)
 	switch args[0] {
 	case "off":
-		transform, message = removeHat, "hats removed"
+		transform, verb = removeHat, "removed"
 	case "on":
-		transform, message = addHat, "hats added"
+		transform, verb = addHat, "added"
 	default:
 		return fmt.Errorf("unknown command %q\n%w", args[0], errUsage)
-	}
-
-	info, err := os.Stat(fileName)
-	if err != nil {
-		return fmt.Errorf("reading %s: %w", fileName, err)
 	}
 
 	data, err := os.ReadFile(fileName)
@@ -227,7 +225,11 @@ func run(args []string) error {
 		return fmt.Errorf("parsing %s: %w", fileName, err)
 	}
 
-	updateDeps(pkg, transform)
+	changed := updateDeps(pkg, transform)
+	if changed == 0 {
+		_, err := fmt.Fprintf(w, "no hats %s, %s is unchanged\n", verb, fileName)
+		return err
+	}
 
 	raw, err := pkg.MarshalJSON()
 	if err != nil {
@@ -235,23 +237,68 @@ func run(args []string) error {
 	}
 
 	var out bytes.Buffer
-	if err := json.Indent(&out, raw, "", "  "); err != nil {
+	if err := json.Indent(&out, raw, "", detectIndent(data)); err != nil {
 		return fmt.Errorf("formatting JSON: %w", err)
 	}
 	out.WriteByte('\n')
 
-	// Reuse the original file's permissions, since this is an in-place update.
-	if err := os.WriteFile(fileName, out.Bytes(), info.Mode().Perm()); err != nil {
+	if err := writeFileAtomic(fileName, out.Bytes()); err != nil {
 		return fmt.Errorf("saving %s: %w", fileName, err)
 	}
 
-	fmt.Println(message)
-	return nil
+	_, err = fmt.Fprintf(w, "%d hat(s) %s\n", changed, verb)
+	return err
 }
 
-// updateDeps applies fn to every string version in the dependency sections.
-// Elements are modified in place; the slices share their backing arrays with pkg.
-func updateDeps(pkg OrderedObject, fn func(string) string) {
+// detectIndent returns the indentation of the first indented line in data,
+// or two spaces if there is none (e.g. a single-line file).
+func detectIndent(data []byte) string {
+	for line := range bytes.Lines(data) {
+		trimmed := bytes.TrimLeft(line, " \t")
+		if n := len(line) - len(trimmed); n > 0 && len(bytes.TrimSpace(trimmed)) > 0 {
+			return string(line[:n])
+		}
+	}
+	return "  "
+}
+
+// writeFileAtomic replaces path with data, keeping its permissions. It writes
+// to a temporary file in the same directory and renames it over path, so an
+// interrupted run never leaves a truncated file behind.
+func writeFileAtomic(path string, data []byte) (err error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+
+	if _, err = tmp.Write(data); err != nil {
+		return err
+	}
+	if err = tmp.Chmod(info.Mode().Perm()); err != nil {
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// updateDeps applies fn to every string version in the dependency sections
+// and returns how many versions changed. Elements are modified in place; the
+// slices share their backing arrays with pkg.
+func updateDeps(pkg OrderedObject, fn func(string) string) int {
+	changed := 0
 	for i := range pkg {
 		if !depSections[pkg[i].Key] {
 			continue
@@ -262,14 +309,23 @@ func updateDeps(pkg OrderedObject, fn func(string) string) {
 		}
 		for j := range deps {
 			if version, ok := deps[j].Value.(string); ok {
-				deps[j].Value = fn(version)
+				if v := fn(version); v != version {
+					deps[j].Value = v
+					changed++
+				}
 			}
 		}
 	}
+	return changed
 }
 
+// removeHat is the inverse of addHat: it turns "^1.2.3" into "1.2.3" and
+// leaves every other range alone ("^1.2" is not a pin, so it is kept).
 func removeHat(version string) string {
-	return strings.TrimPrefix(version, "^")
+	if v, ok := strings.CutPrefix(version, "^"); ok && exactSemver.MatchString(v) {
+		return v
+	}
+	return version
 }
 
 func addHat(version string) string {
