@@ -1,0 +1,15 @@
+#!/bin/sh
+# Prints each $PATH entry on its own line. An empty entry means the current
+# directory, which is usually a mistake, so it is shown explicitly.
+
+[ -n "$PATH" ] || exit 0
+
+rest=$PATH
+while :; do
+    dir=${rest%%:*}
+    printf '%s\n' "${dir:-. (empty entry, i.e. the current directory)}"
+    case $rest in
+    *:*) rest=${rest#*:} ;;
+    *) break ;;
+    esac
+done
