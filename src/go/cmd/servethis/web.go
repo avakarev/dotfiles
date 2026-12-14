@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"path"
@@ -88,22 +89,36 @@ type app struct {
 
 	done      chan struct{} // closed on shutdown, ends the presence connections
 	closeOnce sync.Once
+
+	mux *http.ServeMux
 }
 
 // newApp returns the handler for fsys. cookie names the session cookie;
 // browsers don't separate cookies by port, so it should include the port.
 func newApp(fsys rootFS, password, cookie string, logger *log.Logger) *app {
-	return &app{
+	a := &app{
 		fsys:         fsys,
 		password:     sha256.Sum256([]byte(password)),
 		cookie:       cookie,
-		sessions:     newSessions(time.Now, sessionGrace, sessionMaxAge),
+		sessions:     newSessions(sessionGrace, sessionMaxAge),
 		logger:       logger,
 		failDelay:    loginFailDelay,
 		loginTimeout: loginTimeout,
 		checking:     make(chan struct{}, 1),
 		done:         make(chan struct{}),
 	}
+
+	// The mux redirects unclean paths ("/a/./b", "/a//b", "/a/../b") to
+	// clean ones (with a 307) before any handler runs, answers 405 with an Allow header
+	// for other methods, and lets "GET" patterns match HEAD too.
+	a.mux = http.NewServeMux()
+	a.mux.HandleFunc("GET "+alivePath, a.alive)
+	a.mux.HandleFunc("GET "+loginPath, func(w http.ResponseWriter, _ *http.Request) {
+		a.loginPage(w, http.StatusOK, "/", "")
+	})
+	a.mux.HandleFunc("POST "+loginPath, a.login)
+	a.mux.HandleFunc("GET /", a.files)
+	return a
 }
 
 // close ends the presence connections, so a server shutdown doesn't wait
@@ -118,22 +133,22 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// (e.g. running a text file that looks like HTML as a page).
 	rec.Header().Set("X-Content-Type-Options", "nosniff")
 
-	switch {
-	case r.URL.Path == alivePath:
-		a.alive(rec, r) // not logged: it lasts as long as the page is open
-		return
-	case r.URL.Path == loginPath:
-		a.login(rec, r)
-	case r.Method != http.MethodGet && r.Method != http.MethodHead:
-		rec.Header().Set("Allow", "GET, HEAD")
-		http.Error(rec, "method not allowed", http.StatusMethodNotAllowed)
-	case !a.authorized(r):
-		a.loginPage(rec, http.StatusUnauthorized, r.URL.RequestURI(), "")
-	default:
-		a.serveFiles(rec, r)
-	}
+	a.mux.ServeHTTP(rec, r)
 
+	if r.URL.Path == alivePath {
+		return // not logged: it lasts as long as the page is open
+	}
 	a.logger.Printf("%s %s %s %d %s", r.RemoteAddr, r.Method, r.URL.RequestURI(), rec.status, time.Since(start).Round(time.Microsecond))
+}
+
+// files serves the shared files and directory listings, or the login page
+// without a session or the password.
+func (a *app) files(w http.ResponseWriter, r *http.Request) {
+	if !a.authorized(r) {
+		a.loginPage(w, http.StatusUnauthorized, r.URL.RequestURI(), "")
+		return
+	}
+	a.serveFiles(w, r)
 }
 
 // checkPassword reports whether pw is the password. It compares hashes in
@@ -184,11 +199,6 @@ func (a *app) authorized(r *http.Request) bool {
 // login handles the login form: the right password starts a session and
 // redirects to the page that asked for it.
 func (a *app) login(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		a.loginPage(w, http.StatusOK, "/", "")
-		return
-	}
-
 	// The server has no overall read timeout, as that would also cut off
 	// the presence connections, so limit reading the form here.
 	rc := http.NewResponseController(w)
@@ -298,11 +308,11 @@ func (a *app) serveFiles(w http.ResponseWriter, r *http.Request) {
 	trailingSlash := strings.HasSuffix(r.URL.Path, "/")
 	switch {
 	case info.IsDir() && !trailingSlash:
-		localRedirect(w, r, path.Base(name)+"/") // relative links in the listing need the "/"
+		localRedirect(w, r, name+"/") // relative links in the listing need the "/"
 	case info.IsDir():
 		a.listing(w, name, f)
 	case trailingSlash:
-		localRedirect(w, r, "../"+path.Base(name))
+		localRedirect(w, r, name)
 	default:
 		// The shared files come from anywhere (e.g. ~/Downloads). Sandboxed,
 		// an HTML or SVG file can't run scripts, and has an origin of its
@@ -314,13 +324,13 @@ func (a *app) serveFiles(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// localRedirect redirects to a path relative to the current one, keeping
-// the query string, like http.FileServer does.
+// localRedirect redirects to the path to on this server (slash-rooted, not
+// escaped), keeping the query string. url.URL escapes the path, so a name
+// with "?", "#" or "%" in it isn't read as the start of a query, a fragment
+// or an escape.
 func localRedirect(w http.ResponseWriter, r *http.Request, to string) {
-	if q := r.URL.RawQuery; q != "" {
-		to += "?" + q
-	}
-	w.Header().Set("Location", to)
+	u := url.URL{Path: to, RawQuery: r.URL.RawQuery}
+	w.Header().Set("Location", u.String())
 	w.WriteHeader(http.StatusMovedPermanently)
 }
 
@@ -398,13 +408,16 @@ func humanSize(n int64) string {
 	if n < unit {
 		return fmt.Sprintf("%d B", n)
 	}
+	// The thresholds compare the value as it will be printed, rounded, so
+	// 1023.6 KB shows as "1.0 MB" rather than "1024 KB", and 9.96 KB as
+	// "10 KB" rather than "10.0 KB".
 	value, exp := float64(n)/unit, 0
-	for value >= unit && exp < 4 {
+	for math.Round(value) >= unit && exp < 4 {
 		value /= unit
 		exp++
 	}
 	format := "%.1f %cB"
-	if value >= 10 {
+	if math.Round(value*10) >= 100 {
 		format = "%.0f %cB"
 	}
 	return fmt.Sprintf(format, value, "KMGTP"[exp])
@@ -432,7 +445,6 @@ func render(w http.ResponseWriter, status int, tmpl *template.Template, data any
 // never for longer than maxAge after the login.
 type sessions struct {
 	mu     sync.Mutex
-	now    func() time.Time
 	grace  time.Duration
 	maxAge time.Duration
 	m      map[string]*session
@@ -444,8 +456,8 @@ type session struct {
 	since   time.Time // when pages last dropped to 0
 }
 
-func newSessions(now func() time.Time, grace, maxAge time.Duration) *sessions {
-	return &sessions{now: now, grace: grace, maxAge: maxAge, m: make(map[string]*session)}
+func newSessions(grace, maxAge time.Duration) *sessions {
+	return &sessions{grace: grace, maxAge: maxAge, m: make(map[string]*session)}
 }
 
 // create starts a session and returns its token, 128 random bits.
@@ -456,7 +468,7 @@ func (s *sessions) create() string {
 	for t := range s.m {
 		s.liveLocked(t) // drops the ended ones, so the map doesn't grow
 	}
-	now := s.now()
+	now := time.Now()
 	s.m[token] = &session{created: now, since: now}
 	return token
 }
@@ -485,7 +497,7 @@ func (s *sessions) detach(token string) {
 	defer s.mu.Unlock()
 	if ss := s.m[token]; ss != nil {
 		if ss.pages--; ss.pages == 0 {
-			ss.since = s.now()
+			ss.since = time.Now()
 		}
 	}
 }
@@ -496,7 +508,7 @@ func (s *sessions) liveLocked(token string) *session {
 	if ss == nil {
 		return nil
 	}
-	now := s.now()
+	now := time.Now()
 	if now.Sub(ss.created) >= s.maxAge || (ss.pages == 0 && now.Sub(ss.since) >= s.grace) {
 		delete(s.m, token)
 		return nil

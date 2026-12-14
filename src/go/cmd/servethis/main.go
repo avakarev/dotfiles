@@ -76,8 +76,11 @@ const (
 
 	readHeaderTimeout = 10 * time.Second
 	idleTimeout       = 2 * time.Minute // closes idle keep-alive connections
-	shutdownTimeout   = 5 * time.Second
 )
+
+// shutdownTimeout is how long a stop waits for running downloads before
+// cutting them off. A variable, so tests don't have to wait as long.
+var shutdownTimeout = 5 * time.Second
 
 var (
 	errUsage = errors.New("usage: servethis [-host addr] [-dotfiles] [-no-open] [port]")
@@ -279,7 +282,14 @@ func serve(ctx context.Context, cfg config, logw io.Writer, ready func(port int)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	if err := srv.Shutdown(shutdownCtx); !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	// Shutdown leaves the connections it waited for open; stopping is what
+	// was asked for, so close them, and say why the downloads broke off.
+	app.logger.Printf("stopped, cutting off downloads still running after %v", shutdownTimeout)
+	_ = srv.Close()
+	return nil
 }
 
 // rootFS opens the files of an os.Root, which keeps requests (and

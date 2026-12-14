@@ -178,7 +178,7 @@ func TestServe(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	var logs syncBuffer
@@ -269,6 +269,65 @@ func TestServe(t *testing.T) {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("log is missing %q:\n%s", want, logs.String())
 		}
+	}
+}
+
+// TestServeCutsOffDownloads checks that a stop doesn't wait longer than
+// shutdownTimeout for a download that doesn't finish, and isn't an error.
+func TestServeCutsOffDownloads(t *testing.T) {
+	old := shutdownTimeout
+	shutdownTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { shutdownTimeout = old })
+
+	// Bigger than the socket buffers, so the download stalls unread.
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "big.bin"), strings.Repeat("x", 64<<20))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var logs syncBuffer
+	ports := make(chan int, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(ctx, config{host: "127.0.0.1", dir: dir, password: testPassword}, &logs, func(p int) { ports <- p })
+	}()
+	var port int
+	select {
+	case port = <-ports:
+	case err := <-done:
+		t.Fatalf("serve returned early: %v", err)
+	}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, serverURLs("127.0.0.1", port, nil)[0]+"big.bin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SetBasicAuth("", testPassword)
+	client := &http.Client{Transport: &http.Transport{}}
+	resp, err := client.Do(req) // #nosec G704 -- local test server
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("serve with a stalled download: %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve didn't return, it waits for the stalled download")
+	}
+	if d := time.Since(start); d < shutdownTimeout {
+		t.Errorf("serve returned after %v, before shutdownTimeout", d)
+	}
+	if !strings.Contains(logs.String(), "cutting off downloads") {
+		t.Errorf("log doesn't say the download was cut off:\n%s", logs.String())
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err == nil {
+		t.Error("the download finished, want it cut off")
 	}
 }
 
@@ -398,10 +457,10 @@ func TestDotfiles(t *testing.T) {
 		"/.git/config":      http.StatusNotFound,
 		"/.git/":            http.StatusNotFound,
 		"/sub/.hidden":      http.StatusNotFound,
-		"/visible.txt/x":    http.StatusNotFound, // a path through a file
-		"/sub/../.env":      http.StatusNotFound,
-		"/%2eenv":           http.StatusNotFound, // URL-encoded "."
-		"/sub/.%2e/.git/":   http.StatusNotFound,
+		"/visible.txt/x":    http.StatusNotFound,          // a path through a file
+		"/sub/../.env":      http.StatusTemporaryRedirect, // the mux cleans it to /.env first
+		"/%2eenv":           http.StatusNotFound,          // URL-encoded "."
+		"/sub/.%2e/.git/":   http.StatusNotFound,          // not cleaned by the mux, but by serveFiles
 		"/missing/page.txt": http.StatusNotFound,
 		"/env.txt":          http.StatusNotFound,
 		"/repo":             http.StatusNotFound,

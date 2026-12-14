@@ -21,89 +21,76 @@ import (
 	"time"
 )
 
-// fakeClock is a time source the tests move forward by hand.
-type fakeClock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *fakeClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *fakeClock) add(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = c.t.Add(d)
-}
+// The tests that need time to pass run in a synctest bubble, where time is
+// fake: time.Sleep returns as soon as every goroutine of the test is
+// blocked, with the clock moved forward.
 
 func TestSessions(t *testing.T) {
-	clock := &fakeClock{t: time.Unix(1e9, 0)}
-	const grace, maxAge = 10 * time.Second, 72 * time.Hour
-	s := newSessions(clock.now, grace, maxAge)
+	synctest.Test(t, func(t *testing.T) {
+		const grace, maxAge = 10 * time.Second, 72 * time.Hour
+		s := newSessions(grace, maxAge)
 
-	if s.valid("unknown") || s.attach("unknown") {
-		t.Error("unknown token is valid")
-	}
+		if s.valid("unknown") || s.attach("unknown") {
+			t.Error("unknown token is valid")
+		}
 
-	// A fresh login is valid for grace, until its first page opens.
-	tok := s.create()
-	if len(tok) < 26 {
-		t.Errorf("token %q is too short", tok)
-	}
-	clock.add(grace - time.Second)
-	if !s.valid(tok) || !s.attach(tok) {
-		t.Fatal("session ended before grace")
-	}
+		// A fresh login is valid for grace, until its first page opens.
+		tok := s.create()
+		if len(tok) < 26 {
+			t.Errorf("token %q is too short", tok)
+		}
+		time.Sleep(grace - time.Second)
+		if !s.valid(tok) || !s.attach(tok) {
+			t.Fatal("session ended before grace")
+		}
 
-	// With a page open it stays valid, up to maxAge.
-	clock.add(24 * time.Hour)
-	if !s.valid(tok) {
-		t.Error("session ended while a page was open")
-	}
+		// With a page open it stays valid, up to maxAge.
+		time.Sleep(24 * time.Hour)
+		if !s.valid(tok) {
+			t.Error("session ended while a page was open")
+		}
 
-	// Going to the next page: the old one closes, the new one opens.
-	if !s.attach(tok) {
-		t.Fatal("attach failed")
-	}
-	s.detach(tok)
-	clock.add(24 * time.Hour)
-	if !s.valid(tok) {
-		t.Error("session ended while a second page was open")
-	}
+		// Going to the next page: the old one closes, the new one opens.
+		if !s.attach(tok) {
+			t.Fatal("attach failed")
+		}
+		s.detach(tok)
+		time.Sleep(24 * time.Hour)
+		if !s.valid(tok) {
+			t.Error("session ended while a second page was open")
+		}
 
-	// The last page closes: valid for grace, then gone for good.
-	s.detach(tok)
-	clock.add(grace - time.Second)
-	if !s.valid(tok) {
-		t.Error("session ended right after the last page closed, want grace")
-	}
-	clock.add(time.Second)
-	if s.valid(tok) || s.attach(tok) {
-		t.Error("session still valid after grace")
-	}
+		// The last page closes: valid for grace, then gone for good.
+		s.detach(tok)
+		time.Sleep(grace - time.Second)
+		if !s.valid(tok) {
+			t.Error("session ended right after the last page closed, want grace")
+		}
+		time.Sleep(time.Second)
+		if s.valid(tok) || s.attach(tok) {
+			t.Error("session still valid after grace")
+		}
 
-	// Ended sessions are dropped when the next one is created.
-	tok = s.create()
-	if len(s.m) != 1 {
-		t.Errorf("%d sessions kept, want 1", len(s.m))
-	}
+		// Ended sessions are dropped when the next one is created.
+		tok = s.create()
+		if len(s.m) != 1 {
+			t.Errorf("%d sessions kept, want 1", len(s.m))
+		}
 
-	// Even with a page open, a session ends maxAge after the login.
-	if !s.attach(tok) {
-		t.Fatal("attach failed")
-	}
-	clock.add(maxAge - time.Second)
-	if !s.valid(tok) {
-		t.Error("session ended before maxAge")
-	}
-	clock.add(time.Second)
-	if s.valid(tok) || s.attach(tok) {
-		t.Error("session still valid after maxAge")
-	}
-	s.detach(tok) // the page closing afterwards is fine
+		// Even with a page open, a session ends maxAge after the login.
+		if !s.attach(tok) {
+			t.Fatal("attach failed")
+		}
+		time.Sleep(maxAge - time.Second)
+		if !s.valid(tok) {
+			t.Error("session ended before maxAge")
+		}
+		time.Sleep(time.Second)
+		if s.valid(tok) || s.attach(tok) {
+			t.Error("session still valid after maxAge")
+		}
+		s.detach(tok) // the page closing afterwards is fine
+	})
 }
 
 func TestLocalPath(t *testing.T) {
@@ -133,6 +120,10 @@ func TestHumanSize(t *testing.T) {
 		1234 << 20: "1.2 GB",
 		3 << 40:    "3.0 TB",
 		1 << 60:    "1024 PB",
+		10179:      "9.9 KB",
+		10199:      "10 KB",  // 9.96 KB, rounded up to 10
+		1048166:    "1.0 MB", // 1023.6 KB, rounded up to 1024
+		1048063:    "1023 KB",
 	} {
 		if got := humanSize(n); got != want {
 			t.Errorf("humanSize(%d) = %q, want %q", n, got, want)
@@ -197,45 +188,141 @@ func TestListing(t *testing.T) {
 		t.Errorf("GET /index.html = %q, want the file itself", body)
 	}
 
-	for path, want := range map[string]string{"/zdir": "zdir/", "/zdir?x=1": "zdir/?x=1", "/b.txt/": "../b.txt"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+	for _, name := range []string{"a#b", "a?b", "100%", "a:b", "a b"} {
+		writeFile(t, filepath.Join(dir, "sub", name, "f.txt"), "x")
+	}
+	for _, tt := range []struct {
+		target, want string
+		status       int
+	}{
+		{"/zdir", "/zdir/", http.StatusMovedPermanently},
+		{"/zdir?x=1", "/zdir/?x=1", http.StatusMovedPermanently},
+		{"/b.txt/", "/b.txt", http.StatusMovedPermanently},
+		{"/sub/a%23b", "/sub/a%23b/", http.StatusMovedPermanently}, // names stay escaped
+		{"/sub/a%3Fb", "/sub/a%3Fb/", http.StatusMovedPermanently},
+		{"/sub/100%25", "/sub/100%25/", http.StatusMovedPermanently},
+		{"/sub/a:b", "/sub/a:b/", http.StatusMovedPermanently},
+		{"/sub/a%20b", "/sub/a%20b/", http.StatusMovedPermanently},
+		// The mux cleans unclean paths before anything else.
+		{"/zdir/./", "/zdir/", http.StatusTemporaryRedirect},
+		{"/zdir//", "/zdir/", http.StatusTemporaryRedirect},
+		{"/zdir/../", "/", http.StatusTemporaryRedirect},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tt.target, nil)
 		req.SetBasicAuth("", testPassword)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if loc := rec.Header().Get("Location"); rec.Code != http.StatusMovedPermanently || loc != want {
-			t.Errorf("GET %s = %d to %q, want 301 to %q", path, rec.Code, loc, want)
+		if loc := rec.Header().Get("Location"); rec.Code != tt.status || loc != tt.want {
+			t.Errorf("GET %s = %d to %q, want %d to %q", tt.target, rec.Code, loc, tt.status, tt.want)
 		}
 	}
+	// Following the redirect gets the listing of that directory.
+	if status, body, _ := getAuth(t, h, "/sub/a%23b/", testPassword); status != http.StatusOK || !strings.Contains(body, "f.txt") {
+		t.Errorf("GET /sub/a%%23b/ = %d, want its listing:\n%s", status, body)
+	}
 
-	req := httptest.NewRequest(http.MethodPost, "/b.txt", nil)
+	for method, allow := range map[string]string{
+		http.MethodPost:   "GET, HEAD",
+		http.MethodDelete: "GET, HEAD",
+	} {
+		req := httptest.NewRequest(method, "/b.txt", nil)
+		req.SetBasicAuth("", testPassword)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != allow {
+			t.Errorf("%s /b.txt = %d, Allow %q; want 405, Allow %q", method, rec.Code, rec.Header().Get("Allow"), allow)
+		}
+	}
+	if status, body, _ := getAuth(t, h, "/b.txt", testPassword); status != http.StatusOK || body != "b" {
+		t.Errorf("GET /b.txt = %d %q", status, body)
+	}
+	req := httptest.NewRequest(http.MethodHead, "/b.txt", nil)
 	req.SetBasicAuth("", testPassword)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Errorf("POST /b.txt = %d, want 405", rec.Code)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Length") != "1" {
+		t.Errorf("HEAD /b.txt = %d, Content-Length %q; want 200, 1", rec.Code, rec.Header().Get("Content-Length"))
 	}
 }
+
+// pipeNet is an in-memory network for an http.Server and its clients, so
+// they can run in a synctest bubble: each dial makes a net.Pipe, returns
+// one end and hands the other to the server's Accept.
+type pipeNet struct {
+	conns     chan net.Conn
+	done      chan struct{}
+	closeOnce sync.Once
+}
+
+func newPipeNet() *pipeNet {
+	return &pipeNet{conns: make(chan net.Conn), done: make(chan struct{})}
+}
+
+func (p *pipeNet) Accept() (net.Conn, error) {
+	select {
+	case c := <-p.conns:
+		return c, nil
+	case <-p.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (p *pipeNet) Close() error {
+	p.closeOnce.Do(func() { close(p.done) })
+	return nil
+}
+
+func (p *pipeNet) Addr() net.Addr { return pipeAddr{} }
+
+func (p *pipeNet) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
+	server, client := net.Pipe()
+	select {
+	case p.conns <- server:
+		return client, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-p.done:
+		return nil, net.ErrClosed
+	}
+}
+
+type pipeAddr struct{}
+
+func (pipeAddr) Network() string { return "pipe" }
+func (pipeAddr) String() string  { return "pipe" }
 
 // TestLoginSession goes through what a browser does: the login page, the
 // form, the listing with its presence connection, and closing the page.
 func TestLoginSession(t *testing.T) {
+	synctest.Test(t, testLoginSession)
+}
+
+func testLoginSession(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "file.txt"), "shared-file-body")
 	a := testApp(t, dir)
-	clock := &fakeClock{t: time.Unix(1e9, 0)}
-	a.sessions = newSessions(clock.now, 10*time.Second, sessionMaxAge)
-	srv := httptest.NewServer(a)
-	defer srv.Close()
-	defer a.close() // before srv.Close, which waits for the alive connection
+	const grace = 10 * time.Second
+	a.sessions = newSessions(grace, sessionMaxAge)
 
+	pn := newPipeNet()
+	srv := &http.Server{Handler: a, ReadHeaderTimeout: readHeaderTimeout}
+	go func() { _ = srv.Serve(pn) }()
+	tr := &http.Transport{DialContext: pn.DialContext}
+	// Deferred calls run last first: the presence connections end, then
+	// the server and its connections close, so the bubble's goroutines exit.
+	defer tr.CloseIdleConnections()
+	defer func() { _ = srv.Close() }()
+	defer a.close()
+
+	const base = "http://servethis.test"
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{Jar: jar}
+	client := &http.Client{Jar: jar, Transport: tr}
 	get := func(path string) (int, string) {
 		t.Helper()
-		resp, err := client.Get(srv.URL + path)
+		resp, err := client.Get(base + path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +332,7 @@ func TestLoginSession(t *testing.T) {
 	}
 	login := func(pw, next string) (int, string) {
 		t.Helper()
-		resp, err := client.PostForm(srv.URL+loginPath, url.Values{"password": {pw}, "next": {next}})
+		resp, err := client.PostForm(base+loginPath, url.Values{"password": {pw}, "next": {next}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -264,7 +351,7 @@ func TestLoginSession(t *testing.T) {
 	if status, body := login(testPassword, "/file.txt"); status != http.StatusOK || body != "shared-file-body" {
 		t.Fatalf("login = %d %q, want the file", status, body)
 	}
-	u, _ := url.Parse(srv.URL)
+	u, _ := url.Parse(base)
 	cookies := jar.Cookies(u)
 	if len(cookies) != 1 || cookies[0].Name != "c" {
 		t.Fatalf("cookies = %v, want the session cookie", cookies)
@@ -272,7 +359,7 @@ func TestLoginSession(t *testing.T) {
 
 	// Open the listing's presence connection, like the page's EventSource.
 	ctx, closePage := context.WithCancel(t.Context())
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+alivePath, nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+alivePath, nil)
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +372,7 @@ func TestLoginSession(t *testing.T) {
 	}
 
 	// While the page stays open, the session lasts.
-	clock.add(sessionMaxAge / 2)
+	time.Sleep(sessionMaxAge / 2)
 	if status, _ := get("/file.txt"); status != http.StatusOK {
 		t.Errorf("GET with the page open = %d, want 200", status)
 	}
@@ -293,23 +380,21 @@ func TestLoginSession(t *testing.T) {
 	// Close the page and wait until the server has noticed.
 	closePage()
 	_ = resp.Body.Close()
-	deadline := time.Now().Add(5 * time.Second)
-	for !pagesClosed(a) {
-		if time.Now().After(deadline) {
-			t.Fatal("the server didn't notice the closed page")
-		}
-		time.Sleep(10 * time.Millisecond)
+	synctest.Wait()
+	if !pagesClosed(a) {
+		t.Fatal("the server didn't notice the closed page")
 	}
+	time.Sleep(grace - time.Second)
 	if status, _ := get("/file.txt"); status != http.StatusOK {
 		t.Errorf("GET right after closing = %d, want 200 (grace)", status)
 	}
-	clock.add(10 * time.Second)
+	time.Sleep(time.Second)
 	if status, body := get("/file.txt"); status != http.StatusUnauthorized || !strings.Contains(body, `name="password"`) {
 		t.Errorf("GET after the page closed = %d, want the login page", status)
 	}
 
 	// A page left open after the session ended gets 401 and reloads.
-	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+alivePath, nil)
+	req, _ = http.NewRequestWithContext(t.Context(), http.MethodGet, base+alivePath, nil)
 	resp, err = client.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -332,24 +417,45 @@ func pagesClosed(a *app) bool {
 	return true
 }
 
+// TestAliveEndsOnClose checks that a presence connection, which otherwise
+// stays open as long as its page, ends on close, so a shutdown doesn't
+// wait for it.
 func TestAliveEndsOnClose(t *testing.T) {
-	a := testApp(t, t.TempDir())
-	token := a.sessions.create()
-	req := httptest.NewRequest(http.MethodGet, alivePath, nil)
-	req.AddCookie(&http.Cookie{Name: "c", Value: token}) // #nosec G124 -- test request
+	synctest.Test(t, func(t *testing.T) {
+		a := testApp(t, t.TempDir())
+		token := a.sessions.create()
+		req := httptest.NewRequest(http.MethodGet, alivePath, nil)
+		req.AddCookie(&http.Cookie{Name: "c", Value: token}) // #nosec G124 -- test request
 
-	done := make(chan struct{})
-	go func() {
-		a.ServeHTTP(httptest.NewRecorder(), req)
-		close(done)
-	}()
-	time.Sleep(50 * time.Millisecond)
-	a.close()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("alive didn't return after close, a shutdown would wait for it")
-	}
+		done := make(chan struct{})
+		go func() {
+			a.ServeHTTP(httptest.NewRecorder(), req)
+			close(done)
+		}()
+
+		// Blocked with the page attached, however long it waits.
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("alive returned with the page still open")
+		default:
+		}
+		if pagesClosed(a) {
+			t.Fatal("alive didn't attach the page to its session")
+		}
+
+		a.close()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Fatal("alive didn't return after close, a shutdown would wait for it")
+		}
+		if !pagesClosed(a) {
+			t.Error("alive returned without detaching the page")
+		}
+	})
 }
 
 // TestAliveEndsAtMaxAge checks that an open page doesn't keep its session
