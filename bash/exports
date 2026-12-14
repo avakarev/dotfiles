@@ -3,6 +3,9 @@ export LANG=en_US.UTF-8
 
 export EDITOR='vim'
 
+# A shell started from another one (`up`, tmux, a nested shell) inherits a
+# PATH that already has the entries added below. Duplicates are removed at
+# the end of the file.
 PATH=/usr/local/bin:/usr/local/sbin:$PATH:$HOME/.bin:$HOME/.bash/scripts
 export PATH
 
@@ -41,3 +44,37 @@ if [ -d "$HOME/.nvm" ]; then
         . "$HOMEBREW_PREFIX/opt/nvm/nvm.sh"
     fi
 fi
+
+# _dedupe_list <list> sets _deduped to the colon-separated <list> without
+# repeated entries, keeping the first occurrence of each, so the order
+# stays as set up above. An empty entry is kept too, as it means something
+# ("current directory" in PATH, "the defaults" in INFOPATH).
+_dedupe_list() {
+    local rest=$1 entry seen=: n=0
+    _deduped=
+    [ -n "$rest" ] || return 0
+    while :; do
+        entry=${rest%%:*}
+        case $seen in
+        *":$entry:"*) ;;
+        *)
+            seen=$seen$entry:
+            if [ "$n" -eq 0 ]; then _deduped=$entry; else _deduped=$_deduped:$entry; fi
+            n=1
+            ;;
+        esac
+        case $rest in
+        *:*) rest=${rest#*:} ;;
+        *) break ;;
+        esac
+    done
+}
+
+_dedupe_list "$PATH"
+export PATH="$_deduped"
+if [ -n "${INFOPATH-}" ]; then # prepended to by `brew shellenv`
+    _dedupe_list "$INFOPATH"
+    export INFOPATH="$_deduped"
+fi
+unset -f _dedupe_list
+unset _deduped

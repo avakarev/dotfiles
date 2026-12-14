@@ -50,7 +50,6 @@ fi
 # Add aliases
 if [ -e $HOME/.bash/aliases ]; then
   source $HOME/.bash/aliases
-  alias up='source ~/.zshrc'
 fi
 
 # Disable autocorrect where zsh does suggest bullshit

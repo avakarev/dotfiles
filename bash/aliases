@@ -23,12 +23,28 @@ alias rm="rm -i"
 alias df="df -h"
 alias h="history"
 alias md="mkdir -p"
-alias up="source ~/.bash_profile"
 alias tmux="TERM=screen-256color-bce tmux"
 alias rg="rg --smart-case --ignore-file=$HOME/.ignore"
 
 function cdh() {
     cd "$HOME/$1"
+}
+
+# Reloads the shell config by replacing the current shell with a fresh one
+# of the same kind, e.g. after installing or removing tools or editing the
+# dotfiles. The environment (PATH included) carries over; ~/.bash/exports
+# drops the PATH entries it would otherwise add twice. It has to be a
+# function: a script runs in a child process and can't replace this shell.
+function up() {
+    if [ -n "${ZSH_VERSION-}" ]; then
+        exec zsh
+    elif [ -n "${BASH_VERSION-}" ]; then
+        history -a # bash only saves history on exit, and exec isn't one
+        exec "$BASH" -l # $BASH is this bash, e.g. /bin/bash rather than a newer one on PATH
+    else
+        echo "up: only bash and zsh are supported" >&2
+        return 1
+    fi
 }
 
 function ff() {
