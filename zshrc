@@ -52,11 +52,4 @@ if [ -e $HOME/.bash/aliases ]; then
   source $HOME/.bash/aliases
 fi
 
-# Disable autocorrect where zsh does suggest bullshit
-if [ -f $HOME/.zsh/zsh_nocorrect ]; then
-  while read -r COMMAND; do
-    alias $COMMAND="nocorrect $COMMAND"
-  done < $HOME/.zsh/zsh_nocorrect
-fi
-
 # zprof # uncoment to profile loading time
