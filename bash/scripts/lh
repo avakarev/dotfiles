@@ -1,0 +1,24 @@
+#!/bin/sh
+# Lists dotfiles, one per line: directories get a trailing "/", symlinks
+# show their target.
+#
+# Usage: lh [path/to/dir]
+
+dir=${1:-.}
+if [ ! -d "$dir" ]; then
+    echo "lh: $dir: not a directory" >&2
+    exit 1
+fi
+
+# An unmatched glob stays as the literal pattern, which none of the tests
+# below match, so it is skipped.
+for f in "$dir"/.[!.]* "$dir"/..?*; do
+    name=${f##*/}
+    if [ -L "$f" ]; then
+        printf '%s -> %s\n' "$name" "$(readlink "$f")"
+    elif [ -d "$f" ]; then
+        printf '%s/\n' "$name"
+    elif [ -e "$f" ]; then
+        printf '%s\n' "$name"
+    fi
+done
