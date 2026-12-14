@@ -21,3 +21,8 @@ Set default shell to zsh (optional, bash works too):
 Build the Go helpers into `bin/` (linked as `~/.bin`, which is on `PATH`):
 
     make -C src
+
+Show which of the tools these dotfiles use are installed, and their versions
+(`~/.bash/scripts` is on `PATH` once linked):
+
+    printtools

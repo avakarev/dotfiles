@@ -1,0 +1,80 @@
+#!/bin/sh
+# Prints the version and location of each tool these dotfiles use, grouped
+# by purpose, or "not installed". Version commands are picked so they stay
+# offline and don't talk to a Docker daemon or Kubernetes cluster.
+
+# row <tool> <version or status> [<path>]
+# Paths under $HOME are shown as ~/..., so the output can be shared without
+# revealing the user name.
+row() {
+    if [ -n "$3" ]; then
+        where=$3
+        case $where in
+        "$HOME"/*) [ -n "$HOME" ] && where="~${where#"$HOME"}" ;;
+        esac
+        printf '  %-16s %-12s %s\n' "$1" "$2" "$where"
+    else
+        printf '  %-16s %s\n' "$1" "$2"
+    fi
+}
+
+# ver keeps the first version-looking number of its input.
+ver() {
+    grep -Eo '[0-9]+(\.[0-9]+)*[a-z]?' | head -n 1
+}
+
+# v <tool> <args> runs the tool's version command and prints its row.
+v() {
+    if path=$(command -v "$1" 2>/dev/null); then
+        version=$("$@" 2>&1 | ver)
+        row "$1" "${version:-unknown}" "$path"
+    else
+        row "$1" "not installed"
+    fi
+}
+
+# Docker's Linux packages often ship only the `docker compose` plugin, not
+# a standalone docker-compose binary.
+compose() {
+    if command -v docker-compose >/dev/null 2>&1; then
+        v docker-compose --version
+    elif version=$(docker compose version --short 2>/dev/null); then
+        row docker-compose "$(echo "$version" | ver)" "(docker compose plugin)"
+    else
+        row docker-compose "not installed"
+    fi
+}
+
+echo "Core"
+v git --version
+v make --version
+v bash --version
+v zsh --version
+v brew --version
+
+echo
+echo "Shell"
+v tmux -V
+v vim --version
+v less --version
+v rg --version
+
+echo
+echo "Development"
+v go version
+v golangci-lint version
+v node --version
+
+echo
+echo "Containers & Kubernetes"
+v docker --version
+compose
+v kubectl version --client
+v helm version --short
+HELMFILE_UPGRADE_NOTICE_DISABLED=1 v helmfile --version
+v k9s version --short
+
+echo
+echo "Secrets"
+v sops --version --disable-version-check
+v age --version
