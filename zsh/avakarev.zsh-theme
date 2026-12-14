@@ -1,10 +1,6 @@
 # That's how to replace current shell with zsh
 # chsh -s $(which zsh)
 
-function current_datetime {
-    date "+%d %b %H:%M:%S"
-}
-
 function prompt_char {
     echo '○ $:>'
 }
@@ -13,9 +9,12 @@ function host_name {
     [ -f ~/.host-name ] && cat ~/.host-name || hostname -s
 }
 
-local current_dir='${PWD/#$HOME/~}'
+# Prompt escapes are expanded by zsh itself, without starting a process:
+# %~ is the current dir with ~ for $HOME (and safe with "%" in dir names),
+# %D{...} the current date/time in strftime format.
+local current_dir='%~'
 local git_info='$(git_prompt_info)'
-local datetime='$(current_datetime)'
+local datetime='%D{%d %b %H:%M:%S}'
 
 # print all colors with `spectrum_ls`
 RPROMPT="${git_info}"
