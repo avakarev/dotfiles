@@ -69,7 +69,7 @@ In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 | `gitconfig`, `gitignore-global`, `gitattributes-global` | global git config |
 | `ignore` | global ignore file for ripgrep (`~/.ignore`) |
 | `tmux.conf` | tmux config |
-| `vscode/`, `ssh-config-example` | reference copies, not linked |
+| `ssh-config-example` | reference copy, not linked |
 
 New dotfiles that should land in `~` must be added to `LINKS` in `Makefile`.
 
