@@ -39,7 +39,7 @@ source $ZSH/oh-my-zsh.sh
 
 # My custom theme
 if [ "$TERM" != "dumb" ]; then # not a MacVim
-  source "$HOME/.zsh/avakarev.zsh-theme"
+  source "$HOME/.zsh/custom.zsh-theme"
 fi
 
 # Apply exports

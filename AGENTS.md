@@ -41,7 +41,7 @@ Assume as little as possible about the machine:
 ## How the shell config loads
 
 ```
-zsh:   ~/.zshrc -> oh-my-zsh + zsh/avakarev.zsh-theme
+zsh:   ~/.zshrc -> oh-my-zsh + zsh/custom.zsh-theme
                 -> ~/.bash/exports, ~/.bash/aliases   (shared with bash)
 
 bash:  ~/.bash_profile -> ~/.bashrc
