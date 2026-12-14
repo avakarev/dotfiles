@@ -60,9 +60,18 @@ function fff() {
     ff "*${1}*"
 }
 
-# Processes
-alias topcpu="top -o cpu" # cpu
-alias topmem="top -o mem" # memory
+# Processes, sorted by CPU or memory use. macOS top takes the key as
+# cpu/mem, procps top on Linux as the column name %CPU/%MEM.
+case "$OSTYPE" in
+    darwin*)
+        alias topcpu="top -o cpu"
+        alias topmem="top -o mem"
+        ;;
+    *)
+        alias topcpu="top -o %CPU"
+        alias topmem="top -o %MEM"
+        ;;
+esac
 
 # Vim
 alias vi="vim"
