@@ -1,7 +1,8 @@
 # avakarev's dotfiles and other configuration files
 
-Works on macOS and Linux (desktop or headless), with either zsh or bash as the
-login shell. Homebrew is used when present but isn't required.
+Works on macOS 27+, Ubuntu 24.04+ and Debian 13+ (desktop or headless), with
+either zsh or bash as the login shell. Homebrew is used when present but isn't
+required.
 
 ## Installation
 

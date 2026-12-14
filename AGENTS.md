@@ -11,6 +11,18 @@ The same checkout is used on different kinds of machines:
 - Linux desktop (e.g. Ubuntu with a GUI)
 - headless Linux servers (e.g. Debian, often over SSH)
 
+Minimum supported versions, and what they ship by default:
+
+| OS | bash | zsh | git | ls |
+| --- | --- | --- | --- | --- |
+| macOS 27 | 3.2 (`/bin/bash`) | 5.9 | Apple Git (Xcode CLT) | BSD |
+| Ubuntu 24.04 | 5.2 | 5.9 | 2.43 | GNU |
+| Debian 13 | 5.2 | 5.9 | 2.47 | GNU |
+
+So shared shell code must run on bash 3.2 (no associative arrays, `mapfile`,
+`${var,,}` or `[[ -v ]]`), and `gitconfig` may only use options git 2.43
+understands.
+
 Assume as little as possible about the machine:
 
 - **Shell can be zsh or bash.** Some machines link and load `zshrc`, others
