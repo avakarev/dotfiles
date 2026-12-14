@@ -34,7 +34,9 @@ Assume as little as possible about the machine:
   it's missing. A fresh Debian box with only bash and git must start a clean
   shell with no errors.
 - **No secrets.** This repo is public. Machine-specific or secret settings
-  (tokens, work credentials) live outside of it.
+  (tokens, work credentials, paths that only exist on one machine) live
+  outside of it, in `${XDG_CONFIG_HOME:-~/.config}/shell/local`, which
+  `bash/exports` sources (if it exists) right before the PATH dedupe.
 
 ## How the shell config loads
 
@@ -47,6 +49,7 @@ bash:  ~/.bash_profile -> ~/.bashrc
                 -> ~/.bash/prompt, ~/.bash/colors     (bash only)
 
 ~/.bash/exports -> ~/.bash/exports.d/nvm              (after Homebrew)
+                -> ~/.config/shell/local              (optional, not in this repo)
                 -> ~/.bash/exports.d/path-dedupe      (last)
 ```
 

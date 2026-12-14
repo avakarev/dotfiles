@@ -51,6 +51,17 @@ if [ -r "$HOME/.bash/exports.d/nvm" ]; then
     . "$HOME/.bash/exports.d/nvm"
 fi
 
+# Machine-specific settings and secrets that don't belong in this public
+# repo (exports, tokens, aliases). Sourced after everything above, so it can
+# override those exports, and before the dedupe, so PATH entries it adds are
+# deduplicated too. ~/.bash/aliases is sourced after this file, so a shared
+# alias with the same name wins over a local one.
+_local="${XDG_CONFIG_HOME:-$HOME/.config}/shell/local"
+if [ -r "$_local" ]; then
+    . "$_local"
+fi
+unset _local
+
 # Must stay last: drops PATH/INFOPATH entries added twice above
 if [ -r "$HOME/.bash/exports.d/path-dedupe" ]; then
     . "$HOME/.bash/exports.d/path-dedupe"
