@@ -29,6 +29,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 	"github.com/avakarev/dotfiles/src/go/internal/term"
 )
 
@@ -414,13 +415,13 @@ func render(w io.Writer, j *job, color bool) error {
 func writeRows(b *strings.Builder, rows []row) {
 	var wo, wd, wp int
 	for _, r := range rows {
-		wo = max(wo, len(r.offset))
-		wd = max(wd, len(r.dur))
-		wp = max(wp, len(r.pct))
+		wo = max(wo, term.VisibleWidth(r.offset))
+		wd = max(wd, term.VisibleWidth(r.dur))
+		wp = max(wp, term.VisibleWidth(r.pct))
 	}
 	for _, r := range rows {
-		nums := term.Colorize(r.color, fmt.Sprintf("%*s  %*s", wd, r.dur, wp, r.pct))
-		fmt.Fprintf(b, "%*s  %s  %s\n", wo, r.offset, nums, r.label)
+		nums := term.Colorize(r.color, term.PadLeft(r.dur, wd)+"  "+term.PadLeft(r.pct, wp))
+		fmt.Fprintf(b, "%s  %s  %s\n", term.PadLeft(r.offset, wo), nums, r.label)
 	}
 }
 
@@ -461,17 +462,10 @@ func fmtOffset(d time.Duration) string {
 	return fmt.Sprintf("+%d:%02d", s/60, s%60)
 }
 
-var errUsage = errors.New("usage: glci <job-log-file | ->")
+var errUsage = cli.Usage("glci <job-log-file | ->")
 
 func main() {
-	if err := run(os.Args[1:], os.Stdin, os.Stdout, term.ColorEnabled(os.Stdout)); err != nil {
-		if errors.Is(err, errUsage) {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		fmt.Fprintln(os.Stderr, "glci:", err)
-		os.Exit(1)
-	}
+	cli.Exit("glci", run(os.Args[1:], os.Stdin, os.Stdout, term.ColorEnabled(os.Stdout)))
 }
 
 // run analyzes the log file named by args[0], or stdin when it is "-".

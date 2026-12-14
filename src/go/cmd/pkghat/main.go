@@ -24,6 +24,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 )
 
 const fileName = "package.json"
@@ -38,7 +40,7 @@ var depSections = map[string]bool{
 // Only these get a hat; ranges, tags, URLs and protocols are left untouched.
 var exactSemver = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
 
-var errUsage = errors.New("usage: pkghat [off | on]")
+var errUsage = cli.Usage("pkghat [off | on]")
 
 // OrderedObject is a JSON object that preserves key order.
 type OrderedObject []KV
@@ -187,15 +189,7 @@ func marshalNoEscape(v any) ([]byte, error) {
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
-func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		if errors.Is(err, errUsage) {
-			os.Exit(2)
-		}
-		os.Exit(1)
-	}
-}
+func main() { cli.Exit("pkghat", run(os.Args[1:], os.Stdout)) }
 
 func run(args []string, w io.Writer) error {
 	if len(args) != 1 {

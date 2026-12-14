@@ -48,7 +48,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -68,6 +67,8 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 )
 
 const (
@@ -83,10 +84,7 @@ const (
 var shutdownTimeout = 5 * time.Second
 
 var (
-	errUsage = errors.New("usage: servethis [-host addr] [-dotfiles] [-no-open] [port]")
-	// errFlags means the flag package already reported the problem.
-	errFlags = errors.New("invalid flags")
-
+	errUsage      = cli.Usage("servethis [-host addr] [-dotfiles] [-no-open] [port]")
 	errNoPassword = errors.New("a password is required")
 )
 
@@ -99,25 +97,18 @@ type config struct {
 	password string
 }
 
-func main() {
-	cfg, err := parseArgs(os.Args[1:], os.Stderr)
-	switch {
-	case errors.Is(err, flag.ErrHelp):
-		return
-	case errors.Is(err, errFlags):
-		os.Exit(2)
-	case err != nil:
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
+func main() { cli.Exit("servethis", run(os.Args[1:])) }
 
+func run(args []string) error {
+	cfg, err := parseArgs(args, os.Stderr)
+	if err != nil {
+		return err
+	}
 	if cfg.dir, err = os.Getwd(); err != nil {
-		fmt.Fprintln(os.Stderr, "servethis:", err)
-		os.Exit(1)
+		return err
 	}
 	if cfg.password, err = readPassword(os.Stdin, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "servethis:", err)
-		os.Exit(1)
+		return err
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -145,30 +136,18 @@ func main() {
 		}
 	}
 
-	if err := serve(ctx, cfg, os.Stderr, ready); err != nil {
-		fmt.Fprintln(os.Stderr, "servethis:", err)
-		os.Exit(1)
-	}
+	return serve(ctx, cfg, os.Stderr, ready)
 }
 
 // parseArgs parses the command line. Flag errors and -h are reported to
 // stderr by the flag package.
 func parseArgs(args []string, stderr io.Writer) (config, error) {
-	flags := flag.NewFlagSet("servethis", flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	flags := cli.FlagSet("servethis", stderr, errUsage)
 	host := flags.String("host", defaultHost, "address to listen on (127.0.0.1 keeps it on this machine)")
 	dotfiles := flags.Bool("dotfiles", false, `serve files and directories starting with "." too`)
 	noOpen := flags.Bool("no-open", false, "don't open the browser")
-	flags.Usage = func() {
-		_, _ = fmt.Fprintln(flags.Output(), errUsage)
-		flags.PrintDefaults()
-	}
-
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return config{}, err
-		}
-		return config{}, fmt.Errorf("%w: %w", errFlags, err)
+	if err := cli.Parse(flags, args); err != nil {
+		return config{}, err
 	}
 
 	cfg := config{host: *host, port: defaultPort, open: !*noOpen, dotfiles: *dotfiles}

@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -48,8 +50,8 @@ func TestParseArgs(t *testing.T) {
 		{[]string{"x"}, errUsage},
 		{[]string{"65536"}, errUsage},
 		{[]string{"80", "81"}, errUsage},
-		{[]string{"-bogus"}, errFlags},
-		{[]string{"-1"}, errFlags}, // parsed as a flag
+		{[]string{"-bogus"}, cli.ErrFlags},
+		{[]string{"-1"}, cli.ErrFlags}, // parsed as a flag
 		{[]string{"-h"}, flag.ErrHelp},
 	} {
 		if _, err := parseArgs(tt.args, io.Discard); !errors.Is(err, tt.want) {

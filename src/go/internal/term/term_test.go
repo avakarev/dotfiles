@@ -59,3 +59,36 @@ func TestColorize(t *testing.T) {
 		t.Errorf("Colorize(Red, x) = %q, want %q", got, want)
 	}
 }
+
+func TestVisibleWidth(t *testing.T) {
+	for s, want := range map[string]int{
+		"":                               0,
+		"abc":                            3,
+		"héllo…":                         6, // runes, not bytes
+		Red + "ab" + Reset:               2,
+		"x" + Colorize(Yellow, "") + "y": 2,
+		"\x1b[1;38;5;208mbold\x1b[0m":    4, // parameters with ";"
+		"\x1b[31":                        0, // cut off: the rest is the sequence
+	} {
+		if got := VisibleWidth(s); got != want {
+			t.Errorf("VisibleWidth(%q) = %d, want %d", s, got, want)
+		}
+	}
+}
+
+func TestPad(t *testing.T) {
+	red := Colorize(Red, "ab")
+	for _, tt := range []struct{ got, want string }{
+		{PadRight("ab", 4), "ab  "},
+		{PadRight(red, 4), red + "  "},
+		{PadRight("héllo", 6), "héllo "},
+		{PadRight("toolong", 3), "toolong"},
+		{PadLeft("ab", 4), "  ab"},
+		{PadLeft(red, 4), "  " + red},
+		{PadLeft("ab", 0), "ab"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("got %q, want %q", tt.got, tt.want)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 	"github.com/avakarev/dotfiles/src/go/internal/term"
 )
 
@@ -34,7 +35,7 @@ func TestParseArgs(t *testing.T) {
 	}{
 		{[]string{"-h"}, flag.ErrHelp},
 		{[]string{"--help"}, flag.ErrHelp},
-		{[]string{"-bogus"}, errFlags},
+		{[]string{"-bogus"}, cli.ErrFlags},
 		{[]string{"a", "b"}, errUsage},
 	} {
 		if _, err := parseArgs(tt.args, io.Discard); !errors.Is(err, tt.want) {

@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -26,11 +25,11 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/mod/semver"
 
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 	"github.com/avakarev/dotfiles/src/go/internal/term"
 )
 
@@ -52,49 +51,33 @@ var (
 const lsRemoteTimeout = 30 * time.Second
 
 var (
-	errUsage = errors.New("usage: ghout [repo-dir]")
-	// errFlags means the flag package already reported the problem.
-	errFlags = errors.New("invalid flags")
+	errUsage = cli.Usage("ghout [repo-dir]")
+	// errLookup means some tags couldn't be listed; each failure has been
+	// reported already.
+	errLookup = errors.New("some versions couldn't be looked up")
 )
 
-func main() {
-	root, err := parseArgs(os.Args[1:], os.Stderr)
-	switch {
-	case errors.Is(err, flag.ErrHelp):
-		return
-	case errors.Is(err, errFlags):
-		os.Exit(2)
-	case err != nil:
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
+func main() { cli.Exit("ghout", run(os.Args[1:], os.Stdout, os.Stderr)) }
 
+func run(args []string, stdout, stderr io.Writer) error {
+	root, err := parseArgs(args, stderr)
+	if err != nil {
+		return err
+	}
 	uses, err := collectUses(filepath.Join(root, ".github", "workflows"))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ghout:", err)
-		os.Exit(1)
+		return err
 	}
-
-	if !printVersions(uses) {
-		os.Exit(1)
-	}
+	return printVersions(stdout, stderr, uses)
 }
 
 // parseArgs returns the repo dir from the command line ("." by default).
 // Flag errors and -h are reported to stderr by the flag package; a dir
 // starting with "-" can be passed after "--".
 func parseArgs(args []string, stderr io.Writer) (string, error) {
-	flags := flag.NewFlagSet("ghout", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	flags.Usage = func() {
-		_, _ = fmt.Fprintln(flags.Output(), errUsage)
-	}
-
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return "", err
-		}
-		return "", fmt.Errorf("%w: %w", errFlags, err)
+	flags := cli.FlagSet("ghout", stderr, errUsage)
+	if err := cli.Parse(flags, args); err != nil {
+		return "", err
 	}
 
 	switch flags.NArg() {
@@ -154,8 +137,9 @@ func collectUses(dir string) ([]string, error) {
 }
 
 // printVersions resolves current/latest versions for each `uses` value and
-// prints them as a table. It returns false if any lookup failed.
-func printVersions(uses []string) bool {
+// prints them as a table to stdout, and the lookups that failed to stderr.
+// It returns errLookup if any lookup failed.
+func printVersions(stdout, stderr io.Writer, uses []string) error {
 	// Fetch tags once per repo, concurrently. Several actions may live in one
 	// repo (e.g. github/codeql-action/init and github/codeql-action/analyze).
 	type result struct {
@@ -177,8 +161,11 @@ func printVersions(uses []string) bool {
 	}
 	wg.Wait()
 
-	ok := true
-	color := term.ColorEnabled(os.Stdout)
+	var failed error
+	color := false
+	if f, isFile := stdout.(*os.File); isFile {
+		color = term.ColorEnabled(f)
+	}
 	rows := [][]string{{"ACTION", "CURRENT", "LATEST", "LATEST SHA"}}
 	colors := []string{""} // per-row color of the CURRENT cell
 	for _, u := range uses {
@@ -189,10 +176,10 @@ func printVersions(uses []string) bool {
 
 		res := results[repo]
 		if res.err != nil {
-			fmt.Fprintf(os.Stderr, "ghout: %s: %v\n", repo, res.err)
+			_, _ = fmt.Fprintf(stderr, "ghout: %s: %v\n", repo, res.err)
 			rows = append(rows, []string{name, ref, "?", "?"})
 			colors = append(colors, "")
-			ok = false
+			failed = errLookup
 			continue
 		}
 
@@ -210,12 +197,10 @@ func printVersions(uses []string) bool {
 		}
 	}
 
-	if err := writeTable(os.Stdout, rows, colors); err != nil {
-		fmt.Fprintln(os.Stderr, "ghout:", err)
-		return false
+	if err := writeTable(stdout, rows, colors); err != nil {
+		return err
 	}
-
-	return ok
+	return failed
 }
 
 const (
@@ -224,8 +209,8 @@ const (
 )
 
 // writeTable writes rows as space-aligned columns, wrapping the CURRENT cell
-// of row i in colors[i] (if non-empty). Padding is computed from the plain
-// text so ANSI escapes don't break alignment.
+// of row i in colors[i] (if non-empty). Padding goes by the visible width,
+// so ANSI escapes don't break alignment.
 func writeTable(w io.Writer, rows [][]string, colors []string) error {
 	var widths []int
 	for _, row := range rows {
@@ -233,7 +218,7 @@ func writeTable(w io.Writer, rows [][]string, colors []string) error {
 			if i >= len(widths) {
 				widths = append(widths, 0)
 			}
-			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+			widths[i] = max(widths[i], term.VisibleWidth(cell))
 		}
 	}
 
@@ -241,13 +226,12 @@ func writeTable(w io.Writer, rows [][]string, colors []string) error {
 	for r, row := range rows {
 		for i, cell := range row {
 			if i == currentCol {
-				b.WriteString(term.Colorize(colors[r], cell))
-			} else {
-				b.WriteString(cell)
+				cell = term.Colorize(colors[r], cell)
 			}
 			if i < len(row)-1 {
-				b.WriteString(strings.Repeat(" ", widths[i]-utf8.RuneCountInString(cell)+colGap))
+				cell = term.PadRight(cell, widths[i]+colGap)
 			}
+			b.WriteString(cell)
 		}
 		b.WriteByte('\n')
 	}

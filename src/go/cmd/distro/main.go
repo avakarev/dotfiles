@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 )
 
 // Project is a named number of hours to distribute over the month.
@@ -32,12 +34,7 @@ type Project struct {
 	Hours float64
 }
 
-func main() {
-	if err := run(os.Stdin, os.Stdout, time.Now()); err != nil {
-		fmt.Fprintln(os.Stderr, "distro:", err)
-		os.Exit(1)
-	}
-}
+func main() { cli.Exit("distro", run(os.Stdin, os.Stdout, time.Now())) }
 
 func run(r io.Reader, w io.Writer, now time.Time) error {
 	in := bufio.NewReader(r)

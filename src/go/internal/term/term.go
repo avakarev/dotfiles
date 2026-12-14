@@ -1,9 +1,11 @@
 // Package term holds the small terminal helpers shared by the commands:
-// color detection and ANSI color codes.
+// color detection, ANSI color codes and padding for aligned columns.
 package term
 
 import (
 	"os"
+	"strings"
+	"unicode/utf8"
 
 	xterm "golang.org/x/term"
 )
@@ -39,4 +41,39 @@ func Colorize(color, s string) string {
 		return s
 	}
 	return color + s + Reset
+}
+
+// VisibleWidth returns the number of characters (runes) s takes up on a
+// terminal, not counting ANSI escape sequences like the colors above. Wide
+// characters (CJK, emoji) count as one.
+func VisibleWidth(s string) int {
+	n := 0
+	for i := 0; i < len(s); {
+		if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '[' {
+			// A CSI sequence: parameter and intermediate bytes, then one
+			// final byte in 0x40-0x7e (e.g. the "m" of "\x1b[31m").
+			i += 2
+			for i < len(s) && (s[i] < 0x40 || s[i] > 0x7e) {
+				i++
+			}
+			i++
+			continue
+		}
+		_, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+		n++
+	}
+	return n
+}
+
+// PadRight pads s with spaces on the right to width visible characters,
+// so it lines up in a column even when it's colored.
+func PadRight(s string, width int) string {
+	return s + strings.Repeat(" ", max(width-VisibleWidth(s), 0))
+}
+
+// PadLeft pads s with spaces on the left to width visible characters, for
+// right-aligned columns such as numbers.
+func PadLeft(s string, width int) string {
+	return strings.Repeat(" ", max(width-VisibleWidth(s), 0)) + s
 }
