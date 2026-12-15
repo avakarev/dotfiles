@@ -32,12 +32,19 @@ zstyle ':omz:update' mode disabled
 # shells.
 plugins=()
 
-source "$ZSH/oh-my-zsh.sh"
+# oh-my-zsh is missing until `make init` fetches the submodules. Without it
+# zsh still gets completion, but keeps its default prompt.
+if [[ -r $ZSH/oh-my-zsh.sh ]]; then
+  source "$ZSH/oh-my-zsh.sh"
 
-# My custom theme. Skipped where TERM=dumb (MacVim's :shell, Emacs and its
-# TRAMP), which can't show its colors and expect a plain prompt.
-if [ "$TERM" != "dumb" ]; then
-  source "$HOME/.zsh/custom.zsh-theme"
+  # My custom theme. It needs oh-my-zsh ($FG, git_prompt_info), so it's only
+  # loaded with it. Skipped where TERM=dumb (MacVim's :shell, Emacs and its
+  # TRAMP), which can't show its colors and expect a plain prompt.
+  if [[ $TERM != dumb && -r $HOME/.zsh/custom.zsh-theme ]]; then
+    source "$HOME/.zsh/custom.zsh-theme"
+  fi
+else
+  autoload -Uz compinit && compinit
 fi
 
 # Add aliases (shared with bash). After oh-my-zsh, so they win over its own.
