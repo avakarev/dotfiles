@@ -10,6 +10,23 @@ for file in exports aliases prompt colors; do
     fi
 done
 
+# History, interactive shells only. This ~/.bashrc replaces the distro's,
+# which sets some of these; zsh gets the same from oh-my-zsh.
+#   histappend    always add to ~/.bash_history on exit. Without it, a shell
+#                 that ran more than HISTSIZE commands rewrites the file
+#                 with its own list, dropping what other shells added.
+#   ignoreboth    skip commands starting with a space, and repeats in a row
+#   HISTSIZE      commands kept in memory, HISTFILESIZE in the file; both
+#                 are 500 by default, and the file is cut to it on exit
+case $- in
+*i*)
+    shopt -s histappend
+    HISTCONTROL=ignoreboth
+    HISTSIZE=50000
+    HISTFILESIZE=50000
+    ;;
+esac
+
 # Programmable completion from the bash-completion package, interactive shells
 # only. Runs after exports so $HOMEBREW_PREFIX is known.
 #   Debian/Ubuntu: apt install bash-completion
