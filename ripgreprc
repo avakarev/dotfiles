@@ -1,10 +1,10 @@
 # Default ripgrep flags, one per line, read through RIPGREP_CONFIG_PATH (set
-# in ~/.bash/exports), so they also apply in scripts, pipes and editors that
+# in ~/.shell/exports), so they also apply in scripts, pipes and editors that
 # run rg. Flags given on the command line come after these and win.
 #
 # The global ~/.ignore can't be listed here, as paths in this file can't use
 # $HOME or ~. rg finds it anyway when searching under $HOME, since it reads
-# .ignore files in parent directories; the rg alias in ~/.bash/aliases adds
+# .ignore files in parent directories; the rg alias in ~/.shell/aliases adds
 # it for searches elsewhere.
 
 # Case-insensitive unless the pattern has an uppercase letter

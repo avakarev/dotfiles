@@ -1,10 +1,10 @@
 # Load
-#   ~/.bash/exports  apply some environment vars: like EDITOR, PATH and so
-#   ~/.bash/aliases  apply command aliases
-#   ~/.bash/prompt   customize bash command prompt
-#   ~/.bash/colors   add custom coloring in terminal
-for file in exports aliases prompt colors; do
-    file="$HOME/.bash/$file"
+#   ~/.shell/exports  environment vars like EDITOR, PATH (shared with zsh)
+#   ~/.shell/aliases  command aliases (shared with zsh)
+#   ~/.bash/prompt    bash command prompt
+#   ~/.bash/colors    custom coloring in terminal
+for file in .shell/exports .shell/aliases .bash/prompt .bash/colors; do
+    file="$HOME/$file"
     if [ -e "$file" ]; then
         source "$file"
     fi

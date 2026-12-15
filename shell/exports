@@ -16,7 +16,7 @@ export EDITOR='vim'
 # A shell started from another one (`up`, tmux, a nested shell) inherits a
 # PATH that already has the entries added below. exports.d/path-dedupe
 # removes the duplicates at the end.
-PATH=/usr/local/bin:/usr/local/sbin:$PATH:$HOME/.bin:$HOME/.bash/scripts
+PATH=/usr/local/bin:/usr/local/sbin:$PATH:$HOME/.bin:$HOME/.shell/scripts
 export PATH
 
 # Show colors (ANSI escapes only, unlike -r) in less, for every program that
@@ -58,14 +58,14 @@ fi
 unset _brew
 
 # nvm: default Node version on PATH, nvm itself loaded on first use
-if [ -r "$HOME/.bash/exports.d/nvm" ]; then
-    . "$HOME/.bash/exports.d/nvm"
+if [ -r "$HOME/.shell/exports.d/nvm" ]; then
+    . "$HOME/.shell/exports.d/nvm"
 fi
 
 # Machine-specific settings and secrets that don't belong in this public
 # repo (exports, tokens, aliases). Sourced after everything above, so it can
 # override those exports, and before the dedupe, so PATH entries it adds are
-# deduplicated too. ~/.bash/aliases is sourced after this file, so a shared
+# deduplicated too. ~/.shell/aliases is sourced after this file, so a shared
 # alias with the same name wins over a local one.
 _local="${XDG_CONFIG_HOME:-$HOME/.config}/shell/local"
 if [ -r "$_local" ]; then
@@ -74,6 +74,6 @@ fi
 unset _local
 
 # Must stay last: drops PATH/INFOPATH entries added twice above
-if [ -r "$HOME/.bash/exports.d/path-dedupe" ]; then
-    . "$HOME/.bash/exports.d/path-dedupe"
+if [ -r "$HOME/.shell/exports.d/path-dedupe" ]; then
+    . "$HOME/.shell/exports.d/path-dedupe"
 fi

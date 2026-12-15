@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by ~/.bash/exports in both bash and zsh, as the last step of
+# Sourced by ~/.shell/exports in both bash and zsh, as the last step of
 # setting up the environment.
 #
 # A shell started from another one (`up`, tmux, a nested shell) inherits a

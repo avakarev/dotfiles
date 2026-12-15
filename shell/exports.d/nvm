@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by ~/.bash/exports in both bash and zsh, after Homebrew is set up.
+# Sourced by ~/.shell/exports in both bash and zsh, after Homebrew is set up.
 #
 # Loading nvm.sh takes ~0.1s, so instead put nvm's default Node version on
 # PATH directly (node, npm, npx and global npm tools all work) and load nvm

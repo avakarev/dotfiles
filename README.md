@@ -25,11 +25,11 @@ Build the Go helpers into `bin/` (linked as `~/.bin`, which is on `PATH`):
 
 Put machine-specific settings and secrets (aliases, exports, tokens) in
 `~/.config/shell/local`, outside this repo. Both shells source it from
-`~/.bash/exports` if it exists:
+`~/.shell/exports` if it exists:
 
     mkdir -p ~/.config/shell && touch ~/.config/shell/local && chmod 600 ~/.config/shell/local
 
 Show which of the tools these dotfiles use are installed, and their versions
-(`~/.bash/scripts` is on `PATH` once linked):
+(`~/.shell/scripts` is on `PATH` once linked):
 
     printtools

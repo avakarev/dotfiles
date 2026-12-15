@@ -12,6 +12,7 @@ LINKS = \
 	bashrc \
 	bash_profile \
 	bash \
+	shell \
 	bin \
 	tmux.conf
 

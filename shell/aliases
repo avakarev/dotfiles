@@ -32,7 +32,7 @@ function cdh() {
 
 # Reloads the shell config by replacing the current shell with a fresh one
 # of the same kind, e.g. after installing or removing tools or editing the
-# dotfiles. The environment (PATH included) carries over; ~/.bash/exports
+# dotfiles. The environment (PATH included) carries over; ~/.shell/exports
 # drops the PATH entries it would otherwise add twice. It has to be a
 # function: a script runs in a child process and can't replace this shell.
 function up() {

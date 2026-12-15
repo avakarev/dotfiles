@@ -36,30 +36,31 @@ Assume as little as possible about the machine:
 - **No secrets.** This repo is public. Machine-specific or secret settings
   (tokens, work credentials, paths that only exist on one machine) live
   outside of it, in `${XDG_CONFIG_HOME:-~/.config}/shell/local`, which
-  `bash/exports` sources (if it exists) right before the PATH dedupe.
+  `shell/exports` sources (if it exists) right before the PATH dedupe.
 
 ## How the shell config loads
 
 ```
 zsh:   ~/.zshrc -> oh-my-zsh + zsh/custom.zsh-theme
-                -> ~/.bash/exports, ~/.bash/aliases   (shared with bash)
+                 -> ~/.shell/exports, ~/.shell/aliases  (shared with bash)
 
 bash:  ~/.bash_profile -> ~/.bashrc
-                -> ~/.bash/exports, ~/.bash/aliases   (shared with zsh)
-                -> ~/.bash/prompt, ~/.bash/colors     (bash only)
+                 -> ~/.shell/exports, ~/.shell/aliases  (shared with zsh)
+                 -> ~/.bash/prompt, ~/.bash/colors      (bash only)
 
-~/.bash/exports -> ~/.bash/exports.d/nvm              (after Homebrew)
-                -> ~/.config/shell/local              (optional, not in this repo)
-                -> ~/.bash/exports.d/path-dedupe      (last)
+~/.shell/exports -> ~/.shell/exports.d/nvm              (after Homebrew)
+                 -> ~/.config/shell/local               (optional, not in this repo)
+                 -> ~/.shell/exports.d/path-dedupe      (last)
 ```
 
-`bash/exports` (environment, `PATH`), the files in `bash/exports.d/` it
-sources, and `bash/aliases` (aliases, small functions) are sourced by **both**
-shells, so they must stay valid in bash and zsh: no zsh-only syntax
-(`typeset -U`, `${(u)...}`, glob qualifiers) and no bash-only features without
-a guard. Shell-specific code goes in `zshrc` or `bashrc`.
+Everything sourced from `shell/` (`exports` for the environment and `PATH`,
+the files in `exports.d/` it sources, `aliases` for aliases and small
+functions) runs in **both** shells, so it must stay valid in bash 3.2 and
+zsh: no zsh-only syntax (`typeset -U`, `${(u)...}`, glob qualifiers) and no
+bash-only features without a guard. Shell-specific code goes in `zshrc` and
+`zsh/`, or `bashrc` and `bash/`.
 
-`bash/exports.d/` holds larger self-contained chunks of `exports`, each
+`shell/exports.d/` holds larger self-contained chunks of `exports`, each
 sourced explicitly from `exports` at the point where it has to run. They run
 in the user's shell, so they must clean up their helper functions and
 variables (`unset -f`, `unset`).
@@ -73,9 +74,10 @@ In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 | --- | --- |
 | `Makefile` | `make link` symlinks every entry in `LINKS` to `~/.<name>`, moving a real file or directory there to `~/.<name>.bak` |
 | `zshrc`, `zsh/` | zsh entry point, theme; `zsh/ohmyzsh` and `zsh/completions` are submodules |
-| `bashrc`, `bash_profile`, `bash/` | bash entry points and the shared `exports`/`aliases` |
-| `bash/exports.d/` | parts of `exports` kept in their own file: `nvm` (default Node on `PATH`, nvm loaded on first use), `path-dedupe` (drops repeated `PATH`/`INFOPATH` entries) |
-| `bash/scripts/` | shell scripts, on `PATH` as `~/.bash/scripts` (e.g. `printtools` lists installed tool versions) |
+| `bashrc`, `bash_profile`, `bash/` | bash entry points, prompt and colors |
+| `shell/` | sourced by both shells: `exports`, `aliases` |
+| `shell/exports.d/` | parts of `exports` kept in their own file: `nvm` (default Node on `PATH`, nvm loaded on first use), `path-dedupe` (drops repeated `PATH`/`INFOPATH` entries) |
+| `shell/scripts/` | shell scripts, on `PATH` as `~/.shell/scripts` (e.g. `printtools` lists installed tool versions) |
 | `src/go/cmd/<name>` | Go helpers (`make -C src`, test with `make -C src test`, lint with `make -C src/go lint`); shared code in `src/go/internal/` |
 | `bin/` | build output for the Go helpers, git-ignored, on `PATH` as `~/.bin` |
 | `gitconfig`, `gitignore-global`, `gitattributes-global` | global git config |

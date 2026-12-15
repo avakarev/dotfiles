@@ -28,7 +28,7 @@ distro_ids() {
 }
 
 # Prints the brew command: the one on PATH, or else where Homebrew installs
-# it, for when PATH isn't set up by ~/.bash/exports (e.g. from cron).
+# it, for when PATH isn't set up by ~/.shell/exports (e.g. from cron).
 find_brew() {
     local brew
     for brew in "$(command -v brew)" /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do

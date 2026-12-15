@@ -4,7 +4,7 @@
 
 # Completion search path. oh-my-zsh runs compinit, so fpath must be complete
 # before it's sourced. Homebrew's site-functions are added here because
-# `brew shellenv` (in ~/.bash/exports) only runs after oh-my-zsh.
+# `brew shellenv` (in ~/.shell/exports) only runs after oh-my-zsh.
 # oh-my-zsh rebuilds its dump ($ZSH_CACHE_DIR/.zcompdump-*) when fpath changes.
 typeset -U fpath
 for dir in \
@@ -42,14 +42,14 @@ if [ "$TERM" != "dumb" ]; then # not a MacVim
   source "$HOME/.zsh/custom.zsh-theme"
 fi
 
-# Apply exports
-if [ -e $HOME/.bash/exports ]; then
-  source $HOME/.bash/exports
+# Apply exports (shared with bash)
+if [ -e $HOME/.shell/exports ]; then
+  source $HOME/.shell/exports
 fi
 
-# Add aliases
-if [ -e $HOME/.bash/aliases ]; then
-  source $HOME/.bash/aliases
+# Add aliases (shared with bash)
+if [ -e $HOME/.shell/aliases ]; then
+  source $HOME/.shell/aliases
 fi
 
 # zprof # uncoment to profile loading time
