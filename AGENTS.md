@@ -46,7 +46,7 @@ zsh:   ~/.zshrc -> oh-my-zsh + zsh/custom.zsh-theme
 
 bash:  ~/.bash_profile -> ~/.bashrc
                  -> ~/.shell/exports, ~/.shell/aliases  (shared with zsh)
-                 -> ~/.bash/prompt, ~/.bash/colors      (bash only)
+                 -> ~/.bash/prompt                      (bash only)
 
 ~/.shell/exports -> ~/.shell/exports.d/nvm              (after Homebrew)
                  -> ~/.config/shell/local               (optional, not in this repo)
@@ -74,7 +74,7 @@ In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 | --- | --- |
 | `Makefile` | `make link` symlinks every entry in `LINKS` to `~/.<name>`, moving a real file or directory there to `~/.<name>.bak` |
 | `zshrc`, `zsh/` | zsh entry point, theme; `zsh/ohmyzsh` and `zsh/completions` are submodules |
-| `bashrc`, `bash_profile`, `bash/` | bash entry points, prompt and colors |
+| `bashrc`, `bash_profile`, `bash/` | bash entry points, prompt |
 | `shell/` | sourced by both shells: `exports`, `aliases` |
 | `shell/exports.d/` | parts of `exports` kept in their own file: `nvm` (default Node on `PATH`, nvm loaded on first use), `path-dedupe` (drops repeated `PATH`/`INFOPATH` entries) |
 | `shell/scripts/` | shell scripts, on `PATH` as `~/.shell/scripts` (e.g. `printtools` lists installed tool versions) |

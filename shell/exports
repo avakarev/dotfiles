@@ -31,11 +31,16 @@ if [ -r "$HOME/.ripgreprc" ]; then
     export RIPGREP_CONFIG_PATH="$HOME/.ripgreprc"
 fi
 
-if [ -d $HOME/go ]; then
-    export PATH=$PATH:$HOME/go/bin
+# Tools installed with `go install`: $GOPATH/bin, ~/go/bin by default. When
+# GOPATH is a list, go installs into its first entry.
+_gopath=${GOPATH:-$HOME/go}
+_gopath=${_gopath%%:*}
+if [ -d "$_gopath/bin" ]; then
+    export PATH=$PATH:$_gopath/bin
 fi
+unset _gopath
 
-if [ -d $HOME/.cargo ]; then
+if [ -d "$HOME/.cargo" ]; then
     export PATH=$PATH:$HOME/.cargo/bin
 fi
 

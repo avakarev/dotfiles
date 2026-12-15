@@ -14,10 +14,9 @@ case $- in
 esac
 
 # Load
-#   ~/.shell/aliases  command aliases (shared with zsh)
+#   ~/.shell/aliases  command aliases and ls colors (shared with zsh)
 #   ~/.bash/prompt    bash command prompt
-#   ~/.bash/colors    custom coloring in terminal
-for file in .shell/aliases .bash/prompt .bash/colors; do
+for file in .shell/aliases .bash/prompt; do
     file="$HOME/$file"
     if [ -e "$file" ]; then
         source "$file"

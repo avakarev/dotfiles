@@ -7,6 +7,12 @@ if command ls --version >/dev/null 2>&1; then
 else
     alias ls="ls -pG"
 fi
+# Colors for BSD ls, set here for both shells so bash matches zsh: this is
+# oh-my-zsh's default, which it sets before this file is sourced (GNU ls
+# reads LS_COLORS instead). CLICOLOR also turns on colors in other tools
+# that follow it, e.g. tree when LS_COLORS isn't set.
+export CLICOLOR=1
+export LSCOLORS="Gxfxcxdxbxegedabagacad"
 # The aliases below expand through the ls alias above, so they get -p and color.
 alias la="ls -lhA"
 alias l="ls -lht"  # -l long listing, most recent first

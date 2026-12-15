@@ -1,4 +1,4 @@
-# zmodload zsh/zprof # uncoment to profile loading time
+# zmodload zsh/zprof # uncomment to profile loading time
 
 # Check the default zshrc template at ~/.zsh/ohmyzsh/templates/zshrc.zsh-template
 
@@ -23,33 +23,27 @@ export ZSH=$HOME/.zsh/ohmyzsh
 # `git submodule update --remote zsh/ohmyzsh` (`git sp` updates all of them)
 zstyle ':omz:update' mode disabled
 
-# Load plugins from ~/.zsh/ohmyzsh/plugins/
-# plugins=(
-  # aws
-  # command-not-found
-  # docker
-  # docker-compose
-  # helm
-  # kubectl
-  # kubectx
-  # nvm
-# )
+# No oh-my-zsh plugins (they're in ~/.zsh/ohmyzsh/plugins/). Its nvm plugin
+# would also clash with ~/.shell/exports.d/nvm, which sets nvm up for both
+# shells.
+plugins=()
 
-source $ZSH/oh-my-zsh.sh
+source "$ZSH/oh-my-zsh.sh"
 
-# My custom theme
-if [ "$TERM" != "dumb" ]; then # not a MacVim
+# My custom theme. Skipped where TERM=dumb (MacVim's :shell, Emacs and its
+# TRAMP), which can't show its colors and expect a plain prompt.
+if [ "$TERM" != "dumb" ]; then
   source "$HOME/.zsh/custom.zsh-theme"
 fi
 
 # Apply exports (shared with bash)
-if [ -e $HOME/.shell/exports ]; then
-  source $HOME/.shell/exports
+if [ -e "$HOME/.shell/exports" ]; then
+  source "$HOME/.shell/exports"
 fi
 
 # Add aliases (shared with bash)
-if [ -e $HOME/.shell/aliases ]; then
-  source $HOME/.shell/aliases
+if [ -e "$HOME/.shell/aliases" ]; then
+  source "$HOME/.shell/aliases"
 fi
 
-# zprof # uncoment to profile loading time
+# zprof # uncomment to profile loading time

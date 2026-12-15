@@ -26,7 +26,7 @@
     # print all colors with `spectrum_ls`
     RPROMPT="${git_info}"
     PROMPT="%{$FG[244]%}╭─%{$FG[146]%}%n%{$reset_color%} %{$FG[238]%}at%{$reset_color%} %{$FG[110]%}${host_name}%{$reset_color%} %{$FG[238]%}in%{$reset_color%} %{$FG[244]%}[${current_dir}]%{$reset_color%} %{$FG[238]%}${datetime}%{$reset_color%}
-%{$FG[244]%}╰─%{$FG[244]%}${prompt_char} %{$reset_color%}"
+%{$FG[244]%}╰─${prompt_char} %{$reset_color%}"
 }
 
 ZSH_THEME_GIT_PROMPT_PREFIX="%{$FG[238]%}on%{$reset_color%} %{$FG[244]%}"
