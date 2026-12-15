@@ -87,8 +87,10 @@ alias gotidy="go mod tidy -v"
 # Rust
 alias rout="cargo update --dry-run --verbose"
 
-alias tree="tree -F -I '.git|.svn|.hg'"
-# tree -I 'test*|docs|bin|lib'
+# -a shows dotfiles, which tree hides by default. -I leaves out .git,
+# node_modules and macOS Finder metadata at any depth. -F marks directories
+# with "/".
+alias tree="tree -aF -I '.git|node_modules|.DS_Store'"
 
 # youtube-dl
 alias youtube-dl-mp3="yt-dlp -f bestaudio --extract-audio --audio-format mp3 --audio-quality 0 --output \"%(title)s.%(ext)s\""
