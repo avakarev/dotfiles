@@ -41,5 +41,5 @@ clean:
 .PHONY: clean
 
 init:
-	git submodule update --init
+	git submodule update --init --depth 1
 .PHONY: init
