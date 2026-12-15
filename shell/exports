@@ -71,12 +71,19 @@ unset _brew
 # the last change, backspace stopping at line breaks and where insert began)
 # and keeps filetype support, e.g. commit message highlighting. Without
 # either editor, git falls back to vi.
+#
+# VISUAL is set to the same: crontab -e, less's `v`, sudoedit and editing
+# the command line (Ctrl-X Ctrl-E in bash) try it before EDITOR. To use
+# another editor on one machine, set both in ~/.config/shell/local.
 if command -v vim >/dev/null 2>&1; then
     export EDITOR=vim
     export GIT_EDITOR='vim --clean'
 elif command -v vi >/dev/null 2>&1; then
     export EDITOR=vi
     export GIT_EDITOR=vi
+fi
+if [ -n "${EDITOR-}" ]; then
+    export VISUAL="$EDITOR"
 fi
 
 # nvm: default Node version on PATH, nvm itself loaded on first use
