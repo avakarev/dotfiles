@@ -28,10 +28,10 @@ import (
 	"github.com/avakarev/dotfiles/src/go/internal/cli"
 )
 
-// Project is a named number of hours to distribute over the month.
-type Project struct {
-	Name  string
-	Hours float64
+// project is a named number of hours to distribute over the month.
+type project struct {
+	name  string
+	hours float64
 }
 
 var errUsage = cli.Usage("distro")
@@ -79,7 +79,7 @@ func run(args []string, r io.Reader, w, stderr io.Writer, now time.Time) error {
 
 	plan := make([][]float64, len(projects)) // plan[project][working day]
 	for i, p := range projects {
-		plan[i] = distribute(p.Hours, len(days))
+		plan[i] = distribute(p.hours, len(days))
 	}
 
 	// 3. Print Overview
@@ -100,7 +100,7 @@ func run(args []string, r io.Reader, w, stderr io.Writer, now time.Time) error {
 		default:
 			items := make([]string, len(projects))
 			for i, p := range projects {
-				items[i] = fmt.Sprintf("%s: %.1fh", p.Name, plan[i][next])
+				items[i] = fmt.Sprintf("%s: %.1fh", p.name, plan[i][next])
 			}
 			fmt.Fprintf(&b, "%s: %s\n", dayStr, strings.Join(items, " | "))
 			next++
@@ -110,7 +110,7 @@ func run(args []string, r io.Reader, w, stderr io.Writer, now time.Time) error {
 	b.WriteString(strings.Repeat("=", 60) + "\n")
 	totals := make([]string, len(projects))
 	for i, p := range projects {
-		totals[i] = fmt.Sprintf("%s: %.1fh", p.Name, p.Hours)
+		totals[i] = fmt.Sprintf("%s: %.1fh", p.name, p.hours)
 	}
 	fmt.Fprintf(&b, "Total (%d working days): %s\n", len(days), strings.Join(totals, " | "))
 
@@ -167,8 +167,8 @@ func parseMonth(s string, now time.Time) (int, time.Month, error) {
 
 // parseProjects parses "Name:hours, Name:hours". The name may itself contain
 // ":", only the last one separates the hours.
-func parseProjects(s string) ([]Project, error) {
-	var projects []Project
+func parseProjects(s string) ([]project, error) {
+	var projects []project
 	for part := range strings.SplitSeq(s, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -186,7 +186,7 @@ func parseProjects(s string) ([]Project, error) {
 		if err != nil || hours < 0 || math.IsInf(hours, 0) || math.IsNaN(hours) {
 			return nil, fmt.Errorf("project %q: hours must be a non-negative number", part)
 		}
-		projects = append(projects, Project{Name: name, Hours: hours})
+		projects = append(projects, project{name: name, hours: hours})
 	}
 	if len(projects) == 0 {
 		return nil, errors.New("no projects given")

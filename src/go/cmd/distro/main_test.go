@@ -83,7 +83,7 @@ func TestParseProjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Project{{"Code", 40}, {"Meeting", 10.5}, {"Ops:Infra", 2}}
+	want := []project{{"Code", 40}, {"Meeting", 10.5}, {"Ops:Infra", 2}}
 	if !slices.Equal(got, want) {
 		t.Errorf("parseProjects = %v, want %v", got, want)
 	}
