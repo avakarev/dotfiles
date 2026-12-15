@@ -90,7 +90,8 @@ type app struct {
 	done      chan struct{} // closed on shutdown, ends the presence connections
 	closeOnce sync.Once
 
-	mux *http.ServeMux
+	mux     *http.ServeMux
+	handler http.Handler // mux, behind cross-origin protection
 }
 
 // newApp returns the handler for fsys. cookie names the session cookie;
@@ -118,6 +119,13 @@ func newApp(fsys rootFS, password, cookie string, logger *log.Logger) *app {
 	})
 	a.mux.HandleFunc("POST "+loginPath, a.login)
 	a.mux.HandleFunc("GET /", a.files)
+
+	// Browsers send Sec-Fetch-Site (or at least Origin) with a POST, so a
+	// login form posted from another site gets a 403. Otherwise such a post,
+	// with a wrong password, would show a login page whose next was chosen
+	// by that site. GET and HEAD, and clients like curl that send neither
+	// header, aren't affected.
+	a.handler = http.NewCrossOriginProtection().Handler(a.mux)
 	return a
 }
 
@@ -133,7 +141,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// (e.g. running a text file that looks like HTML as a page).
 	rec.Header().Set("X-Content-Type-Options", "nosniff")
 
-	a.mux.ServeHTTP(rec, r)
+	a.handler.ServeHTTP(rec, r)
 
 	if r.URL.Path == alivePath {
 		return // not logged: it lasts as long as the page is open
@@ -234,8 +242,16 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 
 // localPath returns next if it's a path on this server, and "/" otherwise,
 // so the login form can't be used to redirect to another site.
+//
+// Browsers read "\" in a URL as "/" and drop tabs and newlines anywhere in
+// it, so "/\evil.example" and "/\t/evil.example" both lead to
+// //evil.example. http.Redirect passes a next with control characters
+// through as is, as url.Parse rejects it, so those are refused outright.
+// The paths servethis itself puts in next come from RequestURI, which is
+// escaped and never has them.
 func localPath(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") ||
+		strings.ContainsFunc(next, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return "/"
 	}
 	return next
@@ -371,6 +387,9 @@ func (a *app) listing(w http.ResponseWriter, dir string, f http.File) {
 			if target, err := a.fsys.root.Stat(name); err == nil {
 				info = target
 			}
+		}
+		if special(info) {
+			continue // a named pipe, socket or device: not served
 		}
 		entry := listingEntry{Name: e.Name(), IsDir: info.IsDir(), Modified: info.ModTime().Format("2006-01-02 15:04")}
 		// url.URL escapes the name and adds "./" when it has a ":", which

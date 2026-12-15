@@ -36,7 +36,8 @@
 // Files and directories whose name starts with "." (.git, .env, .ssh) are
 // hidden: they get a 404 and are left out of directory listings, and so are
 // symlinks to them. -dotfiles serves them too. Symlinks pointing outside the
-// directory are not followed.
+// directory are not followed. Only regular files and directories are
+// served: named pipes, sockets and devices get a 404 and aren't listed.
 //
 // Responses are sent with "Cache-Control: no-store", so a reload always
 // shows the current files. Requests are logged to stderr. Ctrl-C stops the
@@ -294,23 +295,45 @@ func (r rootFS) Open(name string) (http.File, error) {
 		return nil, notExist
 	}
 
-	f, err := r.root.Open(name)
+	// Only regular files and directories are opened. Opening a named pipe
+	// blocks until something writes to it, and opening a device can have
+	// side effects. Stat (which follows symlinks, inside the root) keeps
+	// them from being opened at all; O_NONBLOCK keeps a file replaced by a
+	// pipe right after the Stat from blocking. It has no effect on regular
+	// files and directories.
+	info, err := r.root.Stat(name)
+	if err == nil && special(info) {
+		return nil, notExist
+	}
+	var f *os.File
+	if err == nil {
+		f, err = r.root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	}
 	if errors.Is(err, syscall.ENOTDIR) {
 		return nil, notExist // a path through a file, e.g. "notes.txt/x"
 	}
-	if err != nil || r.dotfiles {
-		return f, err
+	if err != nil {
+		return nil, err
 	}
 
-	info, err := f.Stat()
-	if err != nil {
+	if info, err = f.Stat(); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
-	if info.IsDir() {
+	if special(info) {
+		_ = f.Close()
+		return nil, notExist
+	}
+	if info.IsDir() && !r.dotfiles {
 		return noDotDir{f}, nil
 	}
 	return f, nil
+}
+
+// special reports whether info is a named pipe, socket or device: anything
+// but a regular file, directory or symlink. servethis doesn't serve them.
+func special(info fs.FileInfo) bool {
+	return info.Mode().Type()&^(fs.ModeDir|fs.ModeSymlink) != 0
 }
 
 // maxLinks is how many symlinks hidden follows in one path, like the

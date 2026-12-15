@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -566,6 +567,45 @@ func TestRootFSOpen(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{"a.txt"}) {
 		t.Errorf("ReadDir(1) entries = %q, want [a.txt]", names)
+	}
+}
+
+// TestSpecialFiles checks that a named pipe, which blocks whoever opens it
+// until something writes to it, gets a 404 at once, also through a symlink,
+// and isn't listed.
+func TestSpecialFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.txt"), "a")
+	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("pipe", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	h := testApp(t, dir)
+
+	for _, path := range []string{"/pipe", "/link"} {
+		done := make(chan int, 1)
+		go func() {
+			status, _, _ := getAuth(t, h, path, testPassword)
+			done <- status
+		}()
+		select {
+		case status := <-done:
+			if status != http.StatusNotFound {
+				t.Errorf("GET %s = %d, want 404", path, status)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("GET %s is stuck opening the pipe", path)
+		}
+	}
+
+	status, body, _ := getAuth(t, h, "/", testPassword)
+	if status != http.StatusOK || !strings.Contains(body, "a.txt") {
+		t.Fatalf("GET / = %d:\n%s", status, body)
+	}
+	if strings.Contains(body, "pipe") || strings.Contains(body, "link") {
+		t.Errorf("listing shows the pipe:\n%s", body)
 	}
 }
 

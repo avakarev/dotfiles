@@ -102,6 +102,13 @@ func TestLocalPath(t *testing.T) {
 		"/\\evil.example/":     "/",
 		"https://evil.example": "/",
 		"relative":             "/",
+		// Browsers drop tabs and newlines, which leaves //evil.example.
+		"/\t/evil.example":   "/",
+		"/\n/evil.example":   "/",
+		"/\r\n/evil.example": "/",
+		"/sub/\x00file":      "/",
+		"/sub/\x7ffile":      "/",
+		"/a b/ü.txt":         "/a b/ü.txt",
 	} {
 		if got := localPath(in); got != want {
 			t.Errorf("localPath(%q) = %q, want %q", in, got, want)
@@ -572,6 +579,39 @@ func TestPasswordThrottle(t *testing.T) {
 			t.Errorf("wrong password during shutdown answered after %v, want at once", r.elapsed)
 		}
 	})
+}
+
+// TestLoginCrossOrigin checks that the login form can't be posted from
+// another site, while the page's own form and clients like curl still work.
+func TestLoginCrossOrigin(t *testing.T) {
+	a := testApp(t, t.TempDir())
+	for _, tt := range []struct {
+		name    string
+		headers map[string]string
+		status  int
+	}{
+		{"same origin", map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "http://servethis.test"}, http.StatusSeeOther},
+		{"no browser headers", nil, http.StatusSeeOther},
+		{"old browser, same origin", map[string]string{"Origin": "http://servethis.test"}, http.StatusSeeOther},
+		{"cross site", map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "http://evil.example"}, http.StatusForbidden},
+		{"same site, other port", map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "http://servethis.test:9000"}, http.StatusForbidden},
+		{"old browser, other origin", map[string]string{"Origin": "http://evil.example"}, http.StatusForbidden},
+	} {
+		body := strings.NewReader(url.Values{"password": {testPassword}, "next": {"/"}}.Encode())
+		req := httptest.NewRequest(http.MethodPost, "http://servethis.test"+loginPath, body)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for k, v := range tt.headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		a.ServeHTTP(rec, req)
+		if rec.Code != tt.status {
+			t.Errorf("%s: POST %s = %d, want %d", tt.name, loginPath, rec.Code, tt.status)
+		}
+		if setCookie := rec.Header().Get("Set-Cookie"); tt.status == http.StatusForbidden && setCookie != "" {
+			t.Errorf("%s: rejected login set a cookie: %s", tt.name, setCookie)
+		}
+	}
 }
 
 // TestLoginTimeout checks that a client sending the login form slowly is
