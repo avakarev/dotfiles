@@ -1,9 +1,19 @@
 #!/bin/bash
+# Lists outdated packages of every package manager found: Homebrew (macOS or
+# Linuxbrew), and apt on Debian and Ubuntu. Nothing is upgraded.
 
-COLOR_NONE='\033[0m'
-COLOR_BLUE='\033[0;34m'
+if [ -t 1 ]; then
+    COLOR_NONE='\033[0m'
+    COLOR_BLUE='\033[0;34m'
+else
+    COLOR_NONE=
+    COLOR_BLUE=
+fi
 
-platform=$(uname)
+# header <highlighted> [<rest>] prints a section header.
+header() {
+    printf '===> %b%s%b%s\n' "$COLOR_BLUE" "$1" "$COLOR_NONE" "${2:+ $2}"
+}
 
 # Prints the distro ID followed by the IDs it derives from (ID_LIKE), e.g.
 # "linuxmint ubuntu debian". Unlike lsb_release this is always available.
@@ -17,23 +27,45 @@ distro_ids() {
     done
 }
 
-if [[ "$platform" == 'Darwin' ]]; then
-    printf "===> ${COLOR_BLUE}brew${COLOR_NONE} outdated\n"
-    brew update >/dev/null 2>&1
-    brew outdated
-    printf "===> brew ${COLOR_BLUE}cask${COLOR_NONE} outdated\n"
-    brew outdated --cask --greedy
-elif [[ "$platform" == 'Linux' ]]; then
+# Prints the brew command: the one on PATH, or else where Homebrew installs
+# it, for when PATH isn't set up by ~/.bash/exports (e.g. from cron).
+find_brew() {
+    local brew
+    for brew in "$(command -v brew)" /opt/homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew; do
+        if [ -n "$brew" ] && [ -x "$brew" ]; then
+            echo "$brew"
+            return
+        fi
+    done
+    return 1
+}
+
+checked=
+
+if brew=$(find_brew); then
+    checked=1
+    header brew outdated
+    "$brew" update >/dev/null 2>&1 || echo "upenv: brew update failed, the list may be stale" >&2
+    "$brew" outdated
+    # Casks are macOS only.
+    if [ "$(uname)" = Darwin ]; then
+        header "brew cask" outdated
+        "$brew" outdated --cask --greedy
+    fi
+fi
+
+if [ "$(uname)" = Linux ]; then
     case " $(distro_ids) " in
     *" debian "* | *" ubuntu "*)
-        printf "===> ${COLOR_BLUE}update && list${COLOR_NONE}\n"
+        checked=1
+        header "apt update && list"
         sudo apt update && apt list --upgradable
         ;;
-    *" fedora "*)
-        # TODO: dnf
-        ;;
-    *)
-        # TODO: echo "Unknown package manager"
-        ;;
+    # TODO: dnf on Fedora
     esac
+fi
+
+if [ -z "$checked" ]; then
+    echo "upenv: no supported package manager found (Homebrew, apt)" >&2
+    exit 1
 fi
