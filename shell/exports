@@ -17,10 +17,14 @@ unset _locale
 PATH=/usr/local/bin:/usr/local/sbin:$PATH:$HOME/.bin:$HOME/.shell/scripts
 export PATH
 
-# Show colors (ANSI escapes only, unlike -r) in less, for every program that
-# runs it: git, man, etc. oh-my-zsh sets the same in zsh; this covers bash.
-# Since LESS is set, git no longer adds its default FRX.
-export LESS=-R
+# Default less flags, for every program that runs it: git, man, etc.
+#   -F  quit right away when the output fits on one screen, so short git
+#       output just prints, with no `q` needed. less 530+ (all supported
+#       systems) also skips clearing the screen then, so no -X is needed.
+#   -R  show colors (ANSI escapes only, unlike -r)
+# This replaces oh-my-zsh's -R in zsh, and git's default FRX, which it only
+# uses when LESS isn't set.
+export LESS=-FR
 
 # Don’t clear the screen after quitting a manual page
 export MANPAGER="less -X"
