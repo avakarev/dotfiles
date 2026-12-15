@@ -22,8 +22,8 @@ export PATH
 #       output just prints, with no `q` needed. less 530+ (all supported
 #       systems) also skips clearing the screen then, so no -X is needed.
 #   -R  show colors (ANSI escapes only, unlike -r)
-# This replaces oh-my-zsh's -R in zsh, and git's default FRX, which it only
-# uses when LESS isn't set.
+# oh-my-zsh (-R) and git (FRX) only use their own defaults when LESS isn't
+# set, so in zsh, where this runs before oh-my-zsh, it keeps these too.
 export LESS=-FR
 
 # Don’t clear the screen after quitting a manual page

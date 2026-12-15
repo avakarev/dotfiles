@@ -41,8 +41,9 @@ Assume as little as possible about the machine:
 ## How the shell config loads
 
 ```
-zsh:   ~/.zshrc -> oh-my-zsh + zsh/custom.zsh-theme
-                 -> ~/.shell/exports, ~/.shell/aliases  (shared with bash)
+zsh:   ~/.zshrc -> ~/.shell/exports                     (shared with bash)
+                 -> oh-my-zsh + zsh/custom.zsh-theme
+                 -> ~/.shell/aliases                    (shared with bash)
 
 bash:  ~/.bash_profile -> ~/.bashrc
                  -> ~/.shell/exports, ~/.shell/aliases  (shared with zsh)
@@ -66,7 +67,9 @@ in the user's shell, so they must clean up their helper functions and
 variables (`unset -f`, `unset`).
 
 In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
-`zshrc` sources it.
+`zshrc` sources it. That's why `zshrc` sources `exports` (and with it
+`brew shellenv`) before oh-my-zsh, and `aliases` after it, so the shared
+aliases win over oh-my-zsh's.
 
 ## Layout
 

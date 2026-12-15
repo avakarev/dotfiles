@@ -2,19 +2,23 @@
 
 # Check the default zshrc template at ~/.zsh/ohmyzsh/templates/zshrc.zsh-template
 
-# Completion search path. oh-my-zsh runs compinit, so fpath must be complete
-# before it's sourced. Homebrew's site-functions are added here because
-# `brew shellenv` (in ~/.shell/exports) only runs after oh-my-zsh.
-# oh-my-zsh rebuilds its dump ($ZSH_CACHE_DIR/.zcompdump-*) when fpath changes.
+# No repeated entries in the completion search path, which `brew shellenv`
+# and a FPATH inherited from the parent shell would otherwise add.
 typeset -U fpath
-for dir in \
-  /opt/homebrew/share/zsh/site-functions \
-  /home/linuxbrew/.linuxbrew/share/zsh/site-functions \
-  $HOME/.zsh/completions/src
-do
-  [[ -d $dir ]] && fpath=($dir $fpath)
-done
-unset dir
+
+# Exports (shared with bash) come first, so oh-my-zsh and its compinit see
+# the whole environment and PATH: Homebrew, nvm, ~/.config/shell/local.
+if [ -e "$HOME/.shell/exports" ]; then
+  source "$HOME/.shell/exports"
+fi
+
+# Completion search path. oh-my-zsh runs compinit, so fpath must be complete
+# before it's sourced. Homebrew's site-functions are already there, added by
+# `brew shellenv` in exports. oh-my-zsh rebuilds its dump
+# ($ZSH_CACHE_DIR/.zcompdump-*) when fpath changes.
+if [[ -d $HOME/.zsh/completions/src ]]; then
+  fpath=($HOME/.zsh/completions/src $fpath)
+fi
 
 # Path to your oh-my-zsh installation
 export ZSH=$HOME/.zsh/ohmyzsh
@@ -36,12 +40,7 @@ if [ "$TERM" != "dumb" ]; then
   source "$HOME/.zsh/custom.zsh-theme"
 fi
 
-# Apply exports (shared with bash)
-if [ -e "$HOME/.shell/exports" ]; then
-  source "$HOME/.shell/exports"
-fi
-
-# Add aliases (shared with bash)
+# Add aliases (shared with bash). After oh-my-zsh, so they win over its own.
 if [ -e "$HOME/.shell/aliases" ]; then
   source "$HOME/.shell/aliases"
 fi
