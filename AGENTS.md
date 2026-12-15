@@ -71,7 +71,7 @@ In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 
 | Path | Purpose |
 | --- | --- |
-| `Makefile` | `make link` symlinks every entry in `LINKS` to `~/.<name>` |
+| `Makefile` | `make link` symlinks every entry in `LINKS` to `~/.<name>`, moving a real file or directory there to `~/.<name>.bak` |
 | `zshrc`, `zsh/` | zsh entry point, theme; `zsh/ohmyzsh` and `zsh/completions` are submodules |
 | `bashrc`, `bash_profile`, `bash/` | bash entry points and the shared `exports`/`aliases` |
 | `bash/exports.d/` | parts of `exports` kept in their own file: `nvm` (default Node on `PATH`, nvm loaded on first use), `path-dedupe` (drops repeated `PATH`/`INFOPATH` entries) |

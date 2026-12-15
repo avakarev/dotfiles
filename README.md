@@ -10,7 +10,8 @@ Download components included as git submodules:
 
     make init
 
-Make sym-links to home directory:
+Make sym-links to home directory. Existing files that aren't symlinks, such
+as the distro's default `~/.bashrc`, are moved to `~/.<name>.bak` first:
 
     make link
 
