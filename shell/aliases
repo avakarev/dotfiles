@@ -96,9 +96,13 @@ alias rout="cargo update --dry-run --verbose"
 # with "/".
 alias tree="tree -aF -I '.git|node_modules|.DS_Store'"
 
-# youtube-dl
-alias youtube-dl-mp3="yt-dlp -f bestaudio --extract-audio --audio-format mp3 --audio-quality 0 --output \"%(title)s.%(ext)s\""
-alias youtube-dl-mp4="yt-dlp -f 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/mp4'"
+# yt-dlp, with its built-in presets (-t, yt-dlp 2025.04.30+).
+#   -t mp3  best audio, converted to mp3. The preset leaves quality at the
+#           default VBR 5, so --audio-quality 0 asks for the best; -o drops
+#           the " [video id]" yt-dlp adds to file names by default.
+#   -t mp4  prefers h264 video and aac audio, merged or remuxed into .mp4
+alias ytmp3="yt-dlp -t mp3 --audio-quality 0 -o '%(title)s.%(ext)s'"
+alias ytmp4="yt-dlp -t mp4"
 
 # Terraform
 alias tf="terraform"
