@@ -1,11 +1,12 @@
 version: "2"
 
 linters:
+  # On top of the default "standard" set: errcheck, govet, ineffassign,
+  # staticcheck and unused.
   enable:
-    - govet
-    - staticcheck
     - revive
     - gosec
+    - modernize
   settings:
     revive:
       # https://revive.run/docs#recommended-configuration
