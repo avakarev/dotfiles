@@ -1,6 +1,3 @@
-# That's how to replace current shell with zsh
-# chsh -s $(which zsh)
-
 # Runs as an anonymous function, so the helper variables stay local to it
 # and only the PROMPT/RPROMPT/ZSH_THEME_* settings are left behind.
 () {

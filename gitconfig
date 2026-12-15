@@ -1,5 +1,3 @@
-# --date = (relative|local|default|iso|rfc|short|raw)
-
 [alias]
     # Backslashes are doubled for git's config parser; the shell gets one each.
     aliases = !git config --get-regexp '^alias\\.' | sed 's/^alias\\.\\([^ ]*\\) /\\1 = /'
@@ -15,7 +13,7 @@
     g = grep --line-number --ignore-case
     i = remote --verbose
     lg = log --graph --full-history --all --pretty=format:'%Cred%h%Creset %ad %s %C(yellow)%d%Creset %C(bold blue)<%an>%Creset' --date=short
-    lm = log --color=always --pretty=format:\"%Cgreen%h%Creset - %Cred%an%Creset, %ad (%ar): %C(yellow)%s%Creset\" --stat --date=short
+    lm = log --pretty=format:\"%Cgreen%h%Creset - %Cred%an%Creset, %ad (%ar): %C(yellow)%s%Creset\" --stat --date=short
     ln = log --name-status
     lp  = log --patch
     ls = log --stat --relative-date

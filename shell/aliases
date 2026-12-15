@@ -1,5 +1,3 @@
-# Bash shortcuts
-
 # Colored ls. GNU ls (Linux) uses --color; BSD/macOS ls uses -G, which in GNU
 # ls means "no group column". Only GNU ls knows --version.
 if command ls --version >/dev/null 2>&1; then
