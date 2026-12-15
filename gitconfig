@@ -43,7 +43,6 @@
     changed = red bold
     untracked = cyan
 [core]
-    editor = vim -u NONE
     excludesfile = ~/.gitignore-global
     attributesfile = ~/.gitattributes-global
 [diff]

@@ -73,8 +73,10 @@ case "$OSTYPE" in
         ;;
 esac
 
-# Vim
-alias vi="vim"
+# Vim. vi stays the real vi where there's no vim, e.g. Debian's vim-tiny.
+if command -v vim >/dev/null 2>&1; then
+    alias vi="vim"
+fi
 alias view="vim -u $HOME/.vimpagerrc"
 alias vmore="vim -u $HOME/.vimpagerrc -"
 

@@ -11,8 +11,6 @@ export LC_CTYPE="$_locale"
 export LANG="$_locale"
 unset _locale
 
-export EDITOR='vim'
-
 # A shell started from another one (`up`, tmux, a nested shell) inherits a
 # PATH that already has the entries added below. exports.d/path-dedupe
 # removes the duplicates at the end.
@@ -56,6 +54,21 @@ if [ -n "$_brew" ] && [ -x "$_brew" ]; then
     eval "$("$_brew" shellenv)"
 fi
 unset _brew
+
+# Editor: vim, or vi where there's no vim (Debian servers often only have
+# vim-tiny, which provides vi). Checked after Homebrew, which may be where vim
+# comes from. Git gets vim without ~/.vimrc and plugins, to start quickly:
+# --clean, unlike -u NONE, also turns off vi-compatible mode (u only undoing
+# the last change, backspace stopping at line breaks and where insert began)
+# and keeps filetype support, e.g. commit message highlighting. Without
+# either editor, git falls back to vi.
+if command -v vim >/dev/null 2>&1; then
+    export EDITOR=vim
+    export GIT_EDITOR='vim --clean'
+elif command -v vi >/dev/null 2>&1; then
+    export EDITOR=vi
+    export GIT_EDITOR=vi
+fi
 
 # nvm: default Node version on PATH, nvm itself loaded on first use
 if [ -r "$HOME/.shell/exports.d/nvm" ]; then
