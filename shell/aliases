@@ -9,11 +9,11 @@ else
 fi
 # The aliases below expand through the ls alias above, so they get -p and color.
 alias la="ls -lhA"
-alias l1="find . -maxdepth 1 -name '[^.]*'"
 alias l="ls -lht"  # -l long listing, most recent first
 alias lt='ls -Alhtr'
-# Lists the size of all the folders
-alias ldu='du -cks * | sort -rn | head -15'
+# The 15 largest files and directories here (not dotfiles), biggest first,
+# with the total on top
+alias ldu='du -shc * | sort -rh | head -15'
 alias lsk='dpkg --list | grep -E -i --color "linux-image|linux-headers|linux-modules|linux-tools|linux-hwe"'
 
 alias cp="cp -i"
@@ -102,4 +102,4 @@ alias tfapply="terraform apply"
 alias tfinit="terraform init"
 alias tfplan="terraform plan"
 alias tfunlock="terraform force-unlock"
-alias tfup="terraform init -upgrade && tf validate && tf fmt"
+alias tfup="terraform init -upgrade && terraform validate && terraform fmt"
