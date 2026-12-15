@@ -48,7 +48,16 @@ var (
 	shaRe  = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 )
 
-const lsRemoteTimeout = 30 * time.Second
+const (
+	lsRemoteTimeout = 30 * time.Second
+	// maxLsRemote is how many `git ls-remote` run at once, so workflows
+	// using many repos don't start a process and HTTPS connection for each
+	// of them together.
+	maxLsRemote = 8
+)
+
+// lookupTags lists a repo's tags; a variable so tests don't need the network.
+var lookupTags = listTags
 
 var (
 	errUsage = cli.Usage("ghout [repo-dir]")
@@ -140,8 +149,9 @@ func collectUses(dir string) ([]string, error) {
 // prints them as a table to stdout, and the lookups that failed to stderr.
 // It returns errLookup if any lookup failed.
 func printVersions(stdout, stderr io.Writer, uses []string) error {
-	// Fetch tags once per repo, concurrently. Several actions may live in one
-	// repo (e.g. github/codeql-action/init and github/codeql-action/analyze).
+	// Fetch tags once per repo, up to maxLsRemote at a time. Several actions
+	// may live in one repo (e.g. github/codeql-action/init and
+	// github/codeql-action/analyze).
 	type result struct {
 		tags map[string]string
 		err  error
@@ -154,9 +164,12 @@ func printVersions(stdout, stderr io.Writer, uses []string) error {
 	}
 
 	var wg sync.WaitGroup
+	running := make(chan struct{}, maxLsRemote)
 	for repo, res := range results {
 		wg.Go(func() {
-			res.tags, res.err = listTags(repo)
+			running <- struct{}{}
+			defer func() { <-running }()
+			res.tags, res.err = lookupTags(repo)
 		})
 	}
 	wg.Wait()

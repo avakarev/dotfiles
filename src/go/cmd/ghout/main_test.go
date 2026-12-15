@@ -3,12 +3,15 @@ package main
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/avakarev/dotfiles/src/go/internal/cli"
 	"github.com/avakarev/dotfiles/src/go/internal/term"
@@ -255,4 +258,67 @@ func TestWriteTable(t *testing.T) {
 	if b.String() != want {
 		t.Errorf("writeTable =\n%q\nwant\n%q", b.String(), want)
 	}
+}
+
+// TestPrintVersionsLimit checks that tags are looked up once per repo, and
+// no more than maxLsRemote at a time.
+func TestPrintVersionsLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			mu          sync.Mutex
+			active, top int
+			calls       = make(map[string]int)
+		)
+		release := make(chan struct{})
+		old := lookupTags
+		defer func() { lookupTags = old }()
+		lookupTags = func(repo string) (map[string]string, error) {
+			mu.Lock()
+			calls[repo]++
+			active++
+			top = max(top, active)
+			mu.Unlock()
+			<-release
+			mu.Lock()
+			active--
+			mu.Unlock()
+			return map[string]string{"v1.0.0": sha1}, nil
+		}
+
+		const repos = 3 * maxLsRemote
+		var uses []string
+		for i := range repos {
+			// Two actions in each repo, which share one lookup.
+			uses = append(uses, fmt.Sprintf("o/r%d/a@v1.0.0", i), fmt.Sprintf("o/r%d/b@v1.0.0", i))
+		}
+		var out, errOut strings.Builder
+		done := make(chan error, 1)
+		go func() { done <- printVersions(&out, &errOut, uses) }()
+
+		synctest.Wait() // every lookup that can start has started
+		mu.Lock()
+		if active != maxLsRemote {
+			t.Errorf("%d lookups running at once, want %d", active, maxLsRemote)
+		}
+		mu.Unlock()
+		close(release)
+
+		if err := <-done; err != nil {
+			t.Fatalf("printVersions: %v\n%s", err, errOut.String())
+		}
+		if top != maxLsRemote {
+			t.Errorf("up to %d lookups ran at once, want %d", top, maxLsRemote)
+		}
+		if len(calls) != repos {
+			t.Errorf("looked up %d repos, want %d", len(calls), repos)
+		}
+		for repo, n := range calls {
+			if n != 1 {
+				t.Errorf("%s looked up %d times, want once", repo, n)
+			}
+		}
+		if rows := strings.Count(out.String(), "\n"); rows != 1+len(uses) {
+			t.Errorf("table has %d lines, want %d:\n%s", rows, 1+len(uses), out.String())
+		}
+	})
 }
