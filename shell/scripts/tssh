@@ -1,0 +1,33 @@
+#!/bin/sh
+# Opens a tmux session with one pane per host, each running ssh to it, and
+# typing sent to all of them (Prefix + s toggles that), e.g. to update the
+# dotfiles on every machine at once. Reattaches when the session is already
+# running. A pane whose ssh fails stays open with the error, so you can see
+# which host didn't connect. Close it all with `tmux kill-session -t tssh`.
+#
+# Usage: tssh host...
+
+if [ $# -eq 0 ]; then
+    echo "usage: tssh host..." >&2
+    exit 2
+fi
+session=tssh
+
+# "=" makes tmux match the session name exactly, not as a prefix.
+if ! tmux has-session -t "=$session" 2>/dev/null; then
+    tmux new-session -d -s "$session" ssh "$1" \; \
+        set-option -w -t "=$session:" remain-on-exit failed || exit
+    shift
+    for host in "$@"; do
+        # Tiling after each split leaves room for the next one.
+        tmux split-window -t "=$session:" ssh "$host" \; \
+            select-layout -t "=$session:" tiled || exit
+    done
+    tmux set-option -w -t "=$session:" synchronize-panes on
+fi
+
+# Inside tmux, switch to the session rather than nesting it.
+if [ -n "$TMUX" ]; then
+    exec tmux switch-client -t "=$session"
+fi
+exec tmux attach-session -t "=$session"
