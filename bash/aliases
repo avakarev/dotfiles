@@ -81,7 +81,7 @@ alias vmore="vim -u $HOME/.vimpagerrc -"
 
 # Go
 alias gout="go list -u -m -f '{{if and .Update (not .Indirect)}}{{.Path}}: {{.Version}} => {{.Update.Version}}{{end}}' all"
-alias gotidy="rm -f go.sum && go mod tidy -v"
+alias gotidy="go mod tidy -v"
 
 # Rust
 alias rout="cargo update --dry-run --verbose"
