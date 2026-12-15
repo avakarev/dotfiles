@@ -21,10 +21,14 @@
     # a work email set per repo or per directory.
     me = !git log --stat --author=\"$(git config user.email)\"
     rank = !git log --pretty=format:'%aN <%aE>' | sort | uniq -c | sort -rn
+    # restore and switch (sw) split checkout's two jobs: discarding changes
+    # to files (restore --staged unstages them), and changing branches.
+    rs = restore
     sl = stash list
     sp = submodule update --remote
     st = status -sbu
     su = submodule update --init
+    sw = switch
     # Tags newest first, in the pager. The creator is the tagger of an
     # annotated tag, or the committer of the commit a lightweight tag points
     # to, the same as for creatordate.
@@ -60,6 +64,11 @@
     textconv = sops -d
 [fetch]
     prune = true # drop remote-tracking branches deleted on the remote
+# transfer.fsckObjects (below) rejects zero-padded tree modes, a harmless
+# quirk of trees written by old git versions. oh-my-zsh's history has
+# them, so a full clone of it fails without this.
+[fetch "fsck"]
+    zeroPaddedFilemode = ignore
 [help]
     autocorrect = prompt # offer to run the command a typo most likely meant
 [init]
@@ -78,12 +87,18 @@
     autoSquash = true # rebase -i moves fixup!/squash! commits into place
     autoStash = true  # stash and reapply local changes around a rebase
     updateRefs = true # move branches stacked on the rebased one too
+[receive "fsck"]
+    zeroPaddedFilemode = ignore # same as fetch.fsck, for pushes to this machine
 [rerere]
     enabled = true # remember conflict resolutions and reuse them
 [status]
     submoduleSummary = true # list new commits in changed submodules
 [tag]
     sort = version:refname # v1.10 after v1.9
+[transfer]
+    # Check every object received by fetch, clone or a push to this machine,
+    # and stop on corrupt or malformed ones instead of storing them.
+    fsckObjects = true
 [user]
     name = Andrii Vakarev
     email = avakarev@gmail.com
