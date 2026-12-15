@@ -305,6 +305,35 @@ func TestPrintVersionsColor(t *testing.T) {
 	}
 }
 
+// TestPrintVersionsErrors checks that a failed lookup is reported once per
+// repo, in repo order, however many of its actions are used, and that the
+// table still has a row for each of them.
+func TestPrintVersionsErrors(t *testing.T) {
+	old := lookupTags
+	defer func() { lookupTags = old }()
+	lookupTags = func(repo string) (map[string]string, error) {
+		if repo == "o/ok" {
+			return map[string]string{"v1.0.0": sha1}, nil
+		}
+		return nil, errors.New("not found")
+	}
+	uses := []string{"o/b@v1", "o/ok@v1.0.0", "o/a/init@v1", "o/a/analyze@v1", "o/a/init@v2"}
+
+	var out, errOut strings.Builder
+	if err := printVersions(&out, &errOut, uses, false); !errors.Is(err, errLookup) {
+		t.Errorf("printVersions: err = %v, want errLookup", err)
+	}
+	if want := "ghout: o/a: not found\nghout: o/b: not found\n"; errOut.String() != want {
+		t.Errorf("stderr = %q, want %q", errOut.String(), want)
+	}
+	if rows := strings.Count(out.String(), "\n"); rows != 1+len(uses) {
+		t.Errorf("table has %d lines, want %d:\n%s", rows, 1+len(uses), out.String())
+	}
+	if got := strings.Count(out.String(), "?"); got != 2*4 { // LATEST and LATEST SHA of 4 rows
+		t.Errorf("table has %d \"?\" cells, want 8:\n%s", got, out.String())
+	}
+}
+
 // TestPrintVersionsLimit checks that tags are looked up once per repo, and
 // no more than maxLsRemote at a time.
 func TestPrintVersionsLimit(t *testing.T) {

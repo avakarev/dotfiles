@@ -177,7 +177,15 @@ func printVersions(stdout, stderr io.Writer, uses []string, color bool) error {
 	}
 	wg.Wait()
 
+	// Report each failed repo once, however many of its actions are used.
 	var failed error
+	for _, repo := range slices.Sorted(maps.Keys(results)) {
+		if err := results[repo].err; err != nil {
+			_, _ = fmt.Fprintf(stderr, "ghout: %s: %v\n", repo, err)
+			failed = errLookup
+		}
+	}
+
 	rows := [][]string{{"ACTION", "CURRENT", "LATEST", "LATEST SHA"}}
 	colors := []string{""} // per-row color of the CURRENT cell
 	for _, u := range uses {
@@ -188,10 +196,8 @@ func printVersions(stdout, stderr io.Writer, uses []string, color bool) error {
 
 		res := results[repo]
 		if res.err != nil {
-			_, _ = fmt.Fprintf(stderr, "ghout: %s: %v\n", repo, res.err)
 			rows = append(rows, []string{name, ref, "?", "?"})
 			colors = append(colors, "")
-			failed = errLookup
 			continue
 		}
 
