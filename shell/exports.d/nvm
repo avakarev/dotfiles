@@ -60,7 +60,15 @@ if [ -d "$HOME/.nvm" ]; then
     if [ -z "$_nvm_sh" ]; then
         :
     elif case ":$PATH:" in *":$NVM_DIR/versions/node/"*) true ;; *) false ;; esac; then
-        : # inherited from the parent shell, e.g. after `nvm use`; keep it
+        # Inherited from the parent shell, e.g. after `nvm use`: keep that
+        # version, but put it first again. On macOS a login shell (tmux
+        # panes, Terminal tabs) runs path_helper from /etc/zprofile or
+        # /etc/profile, which moves inherited entries behind the system
+        # ones, and `brew shellenv` above prepends Homebrew's on top, so
+        # their node would win. path-dedupe drops the copy left behind.
+        _nvm_bin=:$PATH:
+        _nvm_bin=${_nvm_bin#*":$NVM_DIR/versions/node/"}
+        PATH=$NVM_DIR/versions/node/${_nvm_bin%%:*}:$PATH
     elif _nvm_default; then
         [ -z "$_nvm_bin" ] || PATH=$_nvm_bin:$PATH
     else
