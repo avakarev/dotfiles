@@ -80,6 +80,7 @@ In zsh, oh-my-zsh runs `compinit`, so `fpath` has to be complete before
 | `bin/` | build output for the Go helpers, git-ignored, on `PATH` as `~/.bin` |
 | `gitconfig`, `gitignore-global`, `gitattributes-global` | global git config |
 | `ignore` | global ignore file for ripgrep (`~/.ignore`) |
+| `ripgreprc` | default ripgrep flags (`~/.ripgreprc`, read through `RIPGREP_CONFIG_PATH`) |
 | `tmux.conf` | tmux config |
 | `ssh-config-example` | reference copy, not linked |
 

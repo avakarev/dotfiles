@@ -22,7 +22,9 @@ alias rm="rm -i"
 alias df="df -h"
 alias h="history"
 alias md="mkdir -p"
-alias rg="rg --smart-case --ignore-file=$HOME/.ignore"
+# Other default flags are in ~/.ripgreprc. Under $HOME rg reads ~/.ignore by
+# itself (it looks in parent directories); this adds it everywhere else.
+alias rg="rg --ignore-file=$HOME/.ignore"
 
 function cdh() {
     cd "$HOME/$1"

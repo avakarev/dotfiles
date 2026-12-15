@@ -27,6 +27,12 @@ export LESS=-R
 # Don’t clear the screen after quitting a manual page
 export MANPAGER="less -X"
 
+# ripgrep's default flags. Only set when the file exists: rg prints an error
+# on every run if the variable names a missing file.
+if [ -r "$HOME/.ripgreprc" ]; then
+    export RIPGREP_CONFIG_PATH="$HOME/.ripgreprc"
+fi
+
 if [ -d $HOME/go ]; then
     export PATH=$PATH:$HOME/go/bin
 fi

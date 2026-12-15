@@ -6,6 +6,7 @@ LINKS = \
 	gitignore-global \
 	gitattributes-global \
 	ignore \
+	ripgreprc \
 	zshrc \
 	zsh \
 	bashrc \
