@@ -47,14 +47,13 @@ function up() {
     fi
 }
 
+# Finds files and directories by name, ignoring case, e.g. ff '*.md'.
+# Doesn't look inside .git, node_modules and dist at any depth, or ./tmp
+# (-prune skips them, unlike -not -path, which still walks through them),
+# but lists them when their own name matches, e.g. ff node_modules.
 function ff() {
-    find . -iname "${1}"\
-        -not -path "./.git/*"\
-        -not -path "./tmp/*"\
-        -not -path "./node_modules/*"\
-        -not -path "./ui/node_modules/*"\
-        -not -path "./dist/*"\
-        -not -path "./ui/dist/*"
+    find . -type d \( -name .git -o -name node_modules -o -name dist -o -path ./tmp \) \
+        -prune -iname "${1}" -print -o -iname "${1}" -print
 }
 
 function fff() {
