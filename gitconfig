@@ -19,7 +19,9 @@
     ln = log --name-status
     lp  = log --patch
     ls = log --stat --relative-date
-    me = log --stat --author="vakarev"
+    # My commits: by the user.email set for this repo, so it also works with
+    # a work email set per repo or per directory.
+    me = !git log --stat --author=\"$(git config user.email)\"
     rank = !git log --pretty=format:'%aN <%aE>' | sort | uniq -c | sort -rn
     sl = stash list
     sp = submodule update --remote
@@ -52,6 +54,7 @@
 [diff]
     algorithm = histogram # more readable hunks than the default myers
     colorMoved = default  # moved lines in their own color, not as -/+
+    submodule = log       # submodule changes as their commit list, not hashes
 # Diffs sops-encrypted files decrypted. Not enabled globally, since a pattern
 # like *.sops.* would also catch the plaintext .sops.yaml config. Enable it
 # per repo in .gitattributes, e.g. `secrets/*.yaml diff=sopsdiffer`.
@@ -59,11 +62,15 @@
     textconv = sops -d
 [fetch]
     prune = true # drop remote-tracking branches deleted on the remote
+[help]
+    autocorrect = prompt # offer to run the command a typo most likely meant
 [init]
     defaultBranch = main
 [merge]
     tool = vimdiff
     conflictStyle = zdiff3 # also show the common ancestor in conflicts
+[mergetool]
+    keepBackup = false # no *.orig copies left after resolving
 [pull]
     ff = only
 [push]
@@ -75,6 +82,8 @@
     updateRefs = true # move branches stacked on the rebased one too
 [rerere]
     enabled = true # remember conflict resolutions and reuse them
+[status]
+    submoduleSummary = true # list new commits in changed submodules
 [tag]
     sort = version:refname # v1.10 after v1.9
 [user]
