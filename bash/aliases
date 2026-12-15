@@ -22,7 +22,6 @@ alias rm="rm -i"
 alias df="df -h"
 alias h="history"
 alias md="mkdir -p"
-alias tmux="TERM=screen-256color-bce tmux"
 alias rg="rg --smart-case --ignore-file=$HOME/.ignore"
 
 function cdh() {
