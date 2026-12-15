@@ -66,9 +66,11 @@ var (
 	errLookup = errors.New("some versions couldn't be looked up")
 )
 
-func main() { cli.Exit("ghout", run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	cli.Exit("ghout", run(os.Args[1:], os.Stdout, os.Stderr, term.ColorEnabled(os.Stdout)))
+}
 
-func run(args []string, stdout, stderr io.Writer) error {
+func run(args []string, stdout, stderr io.Writer, color bool) error {
 	root, err := parseArgs(args, stderr)
 	if err != nil {
 		return err
@@ -77,7 +79,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return printVersions(stdout, stderr, uses)
+	return printVersions(stdout, stderr, uses, color)
 }
 
 // parseArgs returns the repo dir from the command line ("." by default).
@@ -147,8 +149,9 @@ func collectUses(dir string) ([]string, error) {
 
 // printVersions resolves current/latest versions for each `uses` value and
 // prints them as a table to stdout, and the lookups that failed to stderr.
-// It returns errLookup if any lookup failed.
-func printVersions(stdout, stderr io.Writer, uses []string) error {
+// With color, the CURRENT cell shows how far behind latest it is (see
+// bumpColor). It returns errLookup if any lookup failed.
+func printVersions(stdout, stderr io.Writer, uses []string, color bool) error {
 	// Fetch tags once per repo, up to maxLsRemote at a time. Several actions
 	// may live in one repo (e.g. github/codeql-action/init and
 	// github/codeql-action/analyze).
@@ -175,10 +178,6 @@ func printVersions(stdout, stderr io.Writer, uses []string) error {
 	wg.Wait()
 
 	var failed error
-	color := false
-	if f, isFile := stdout.(*os.File); isFile {
-		color = term.ColorEnabled(f)
-	}
 	rows := [][]string{{"ACTION", "CURRENT", "LATEST", "LATEST SHA"}}
 	colors := []string{""} // per-row color of the CURRENT cell
 	for _, u := range uses {
@@ -203,11 +202,11 @@ func printVersions(stdout, stderr io.Writer, uses []string) error {
 		}
 
 		rows = append(rows, []string{name, current, latest, latestSHA})
+		cellColor := ""
 		if color {
-			colors = append(colors, bumpColor(current, latest))
-		} else {
-			colors = append(colors, "")
+			cellColor = bumpColor(current, latest)
 		}
+		colors = append(colors, cellColor)
 	}
 
 	if err := writeTable(stdout, rows, colors); err != nil {

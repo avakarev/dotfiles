@@ -260,6 +260,51 @@ func TestWriteTable(t *testing.T) {
 	}
 }
 
+// TestPrintVersionsColor checks that with color the CURRENT cell is red for
+// a major update and yellow for a minor one, and that without color the
+// table has no escape codes.
+func TestPrintVersionsColor(t *testing.T) {
+	old := lookupTags
+	defer func() { lookupTags = old }()
+	tags := map[string]map[string]string{
+		"o/major": {"v1.0.0": sha1, "v2.0.0": sha2},
+		"o/minor": {"v1.0.0": sha1, "v1.1.0": sha2},
+		"o/same":  {"v1.0.0": sha1},
+	}
+	lookupTags = func(repo string) (map[string]string, error) { return tags[repo], nil }
+	uses := []string{"o/major@v1.0.0", "o/minor@v1.0.0", "o/same@v1.0.0"}
+
+	var out strings.Builder
+	if err := printVersions(&out, io.Discard, uses, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ action, color string }{
+		{"o/major", term.Red},
+		{"o/minor", term.Yellow},
+	} {
+		want := tt.action + "  " + tt.color + "v1.0.0" + term.Reset
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("table is missing %q:\n%q", want, out.String())
+		}
+	}
+	for line := range strings.Lines(out.String()) {
+		if strings.HasPrefix(line, "o/same ") && strings.Contains(line, "\x1b[") {
+			t.Errorf("an up-to-date version is colored: %q", line)
+		}
+	}
+	if n := strings.Count(out.String(), "\x1b["); n != 4 { // a color and a reset for each update
+		t.Errorf("table has %d escape codes, want 4:\n%q", n, out.String())
+	}
+
+	out.Reset()
+	if err := printVersions(&out, io.Discard, uses, false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "\x1b[") {
+		t.Errorf("table has escape codes with color disabled:\n%q", out.String())
+	}
+}
+
 // TestPrintVersionsLimit checks that tags are looked up once per repo, and
 // no more than maxLsRemote at a time.
 func TestPrintVersionsLimit(t *testing.T) {
@@ -293,7 +338,7 @@ func TestPrintVersionsLimit(t *testing.T) {
 		}
 		var out, errOut strings.Builder
 		done := make(chan error, 1)
-		go func() { done <- printVersions(&out, &errOut, uses) }()
+		go func() { done <- printVersions(&out, &errOut, uses, false) }()
 
 		synctest.Wait() // every lookup that can start has started
 		mu.Lock()
