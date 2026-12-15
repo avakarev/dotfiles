@@ -1,7 +1,8 @@
 # --date = (relative|local|default|iso|rfc|short|raw)
 
 [alias]
-    aliases = !git config --get-regexp 'alias.*' | colrm 1 6 | sed 's/[ ]/ = /'
+    # Backslashes are doubled for git's config parser; the shell gets one each.
+    aliases = !git config --get-regexp '^alias\\.' | sed 's/^alias\\.\\([^ ]*\\) /\\1 = /'
     bl = branch --all --verbose --verbose
     ca = commit --amend -C HEAD
     ci = commit
