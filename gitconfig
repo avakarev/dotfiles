@@ -42,6 +42,10 @@
     added = green
     changed = red bold
     untracked = cyan
+[column]
+    ui = auto # plain branch and tag lists in columns, on a terminal
+[commit]
+    verbose = true # show the diff below the message being written
 [core]
     excludesfile = ~/.gitignore-global
     attributesfile = ~/.gitattributes-global
@@ -64,7 +68,9 @@
     ff = only
 [push]
     autoSetupRemote = true
+    followTags = true # also push annotated tags on the pushed commits
 [rebase]
+    autoSquash = true # rebase -i moves fixup!/squash! commits into place
     autoStash = true  # stash and reapply local changes around a rebase
     updateRefs = true # move branches stacked on the rebased one too
 [rerere]
