@@ -1,5 +1,6 @@
 noop:
 	@echo "Nothing to do, choose target to run"
+.PHONY: noop
 
 LINKS = \
 	gitconfig \
