@@ -1,6 +1,6 @@
 #!/bin/sh
 # Opens a tmux session with one pane per host, each running ssh to it, and
-# typing sent to all of them (Prefix + s toggles that), e.g. to update the
+# typing sent to all of them (Prefix + S toggles that), e.g. to update the
 # dotfiles on every machine at once. Reattaches when the session is already
 # running. A pane whose ssh fails stays open with the error, so you can see
 # which host didn't connect. Close it all with `tmux kill-session -t tssh`.
