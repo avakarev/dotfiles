@@ -348,8 +348,12 @@ func testLoginSession(t *testing.T) {
 		return resp.StatusCode, string(body)
 	}
 
-	if status, body := get("/file.txt"); status != http.StatusUnauthorized || !strings.Contains(body, `value="/file.txt"`) {
+	status, body := get("/file.txt")
+	if status != http.StatusUnauthorized || !strings.Contains(body, `value="/file.txt"`) {
 		t.Fatalf("GET /file.txt before login = %d, want 401 with a login page coming back here:\n%s", status, body)
+	}
+	if !strings.Contains(body, `action="`+loginPath+`"`) {
+		t.Errorf("login page doesn't post to %s:\n%s", loginPath, body)
 	}
 	if status, body := login("wrong", "/file.txt"); status != http.StatusUnauthorized || !strings.Contains(body, "Wrong password") {
 		t.Errorf("wrong password = %d:\n%s", status, body)

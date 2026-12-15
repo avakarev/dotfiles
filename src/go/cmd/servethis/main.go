@@ -234,7 +234,8 @@ func serve(ctx context.Context, cfg config, logw io.Writer, ready func(port int)
 	}
 	defer func() { _ = root.Close() }()
 
-	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.host, strconv.Itoa(cfg.port)))
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(cfg.host, strconv.Itoa(cfg.port)))
 	if err != nil {
 		return err
 	}

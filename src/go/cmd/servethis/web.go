@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -258,7 +259,7 @@ func localPath(next string) string {
 }
 
 func (a *app) loginPage(w http.ResponseWriter, status int, next, errMsg string) {
-	render(w, status, loginTmpl, struct{ Next, Error string }{next, errMsg})
+	render(w, status, loginTmpl, struct{ Next, Error, LoginPath string }{next, errMsg, loginPath})
 }
 
 // alive keeps a server-sent events connection open for as long as the page
@@ -445,7 +446,7 @@ func humanSize(n int64) string {
 // render executes tmpl into a buffer first, so a template error becomes a
 // 500 instead of a half-written page.
 func render(w http.ResponseWriter, status int, tmpl *template.Template, data any) {
-	var b strings.Builder
+	var b bytes.Buffer
 	if err := tmpl.Execute(&b, data); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -455,7 +456,7 @@ func render(w http.ResponseWriter, status int, tmpl *template.Template, data any
 	// click on the login form.
 	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	w.WriteHeader(status)
-	_, _ = fmt.Fprint(w, b.String())
+	_, _ = b.WriteTo(w)
 }
 
 // sessions tracks logged-in browsers and their open pages. A session is

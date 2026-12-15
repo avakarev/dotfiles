@@ -13,7 +13,7 @@
 </head>
 <body>
 <main>
-  <form method="post" action="/.servethis/login">
+  <form method="post" action="{{.LoginPath}}">
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
     <input type="hidden" name="next" value="{{.Next}}">
