@@ -41,26 +41,19 @@ var depSections = map[string]bool{
 // Only these get a hat; ranges, tags, URLs and protocols are left untouched.
 var exactSemver = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
 
-var errUsage = cli.Usage("pkghat [off | on]")
+var errUsage = cli.Usage("pkghat off|on")
 
-func main() { cli.Exit("pkghat", run(os.Args[1:], os.Stdout)) }
+func main() { cli.Exit("pkghat", run(os.Args[1:], os.Stdout, os.Stderr)) }
 
-func run(args []string, w io.Writer) error {
-	if len(args) != 1 {
-		return errUsage
+func run(args []string, w, stderr io.Writer) error {
+	cmd, err := parseArgs(args, stderr)
+	if err != nil {
+		return err
 	}
 
-	var (
-		transform func(string) string
-		verb      string
-	)
-	switch args[0] {
-	case "off":
+	transform, verb := addHat, "added"
+	if cmd == "off" {
 		transform, verb = removeHat, "removed"
-	case "on":
-		transform, verb = addHat, "added"
-	default:
-		return fmt.Errorf("unknown command %q\n%w", args[0], errUsage)
 	}
 
 	data, err := os.ReadFile(fileName)
@@ -83,6 +76,24 @@ func run(args []string, w io.Writer) error {
 
 	_, err = fmt.Fprintf(w, "%d hat(s) %s\n", changed, verb)
 	return err
+}
+
+// parseArgs returns the command from the command line, "on" or "off". Flag
+// errors and -h are reported to stderr by the flag package.
+func parseArgs(args []string, stderr io.Writer) (string, error) {
+	flags := cli.FlagSet("pkghat", stderr, errUsage)
+	if err := cli.Parse(flags, args); err != nil {
+		return "", err
+	}
+	if flags.NArg() != 1 {
+		return "", errUsage
+	}
+	switch cmd := flags.Arg(0); cmd {
+	case "on", "off":
+		return cmd, nil
+	default:
+		return "", fmt.Errorf("unknown command %q\n%w", cmd, errUsage)
+	}
 }
 
 // edit replaces the bytes [start, end) of the file with text.

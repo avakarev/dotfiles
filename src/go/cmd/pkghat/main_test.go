@@ -2,10 +2,14 @@ package main
 
 import (
 	"errors"
+	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 )
 
 func TestHats(t *testing.T) {
@@ -111,7 +115,7 @@ func TestRun(t *testing.T) {
 	}
 
 	var out strings.Builder
-	if err := run([]string{"on"}, &out); err != nil {
+	if err := run([]string{"on"}, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if got := out.String(); got != "2 hat(s) added\n" {
@@ -134,7 +138,7 @@ func TestRun(t *testing.T) {
 
 	// A second "on" has nothing to do and must not touch the file.
 	out.Reset()
-	if err := run([]string{"on"}, &out); err != nil {
+	if err := run([]string{"on"}, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(out.String(), "no hats added") {
@@ -142,7 +146,7 @@ func TestRun(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := run([]string{"off"}, &out); err != nil {
+	if err := run([]string{"off"}, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if got := out.String(); got != "3 hat(s) removed\n" {
@@ -176,7 +180,7 @@ func TestRunSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := run([]string{"on"}, &strings.Builder{}); err != nil {
+	if err := run([]string{"on"}, &strings.Builder{}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 
@@ -203,16 +207,40 @@ func TestRunSymlink(t *testing.T) {
 	}
 }
 
+func TestParseArgs(t *testing.T) {
+	for _, cmd := range []string{"on", "off"} {
+		if got, err := parseArgs([]string{cmd}, io.Discard); err != nil || got != cmd {
+			t.Errorf("parseArgs(%q) = %q, %v; want %q", cmd, got, err, cmd)
+		}
+	}
+
+	for _, tt := range []struct {
+		args []string
+		want error
+	}{
+		{[]string{"-h"}, flag.ErrHelp},
+		{[]string{"--help"}, flag.ErrHelp},
+		{[]string{"-bogus"}, cli.ErrFlags},
+		{nil, errUsage},
+		{[]string{"on", "off"}, errUsage},
+		{[]string{"maybe"}, errUsage},
+	} {
+		if _, err := parseArgs(tt.args, io.Discard); !errors.Is(err, tt.want) {
+			t.Errorf("parseArgs(%q): err = %v, want %v", tt.args, err, tt.want)
+		}
+	}
+}
+
 func TestRunErrors(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	for _, args := range [][]string{nil, {"on", "off"}, {"maybe"}} {
-		if err := run(args, &strings.Builder{}); !errors.Is(err, errUsage) {
+		if err := run(args, &strings.Builder{}, io.Discard); !errors.Is(err, errUsage) {
 			t.Errorf("run(%q): err = %v, want usage error", args, err)
 		}
 	}
 
-	if err := run([]string{"on"}, &strings.Builder{}); !errors.Is(err, os.ErrNotExist) {
+	if err := run([]string{"on"}, &strings.Builder{}, io.Discard); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("missing package.json: err = %v", err)
 	}
 
@@ -220,7 +248,7 @@ func TestRunErrors(t *testing.T) {
 		if err := os.WriteFile(fileName, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := run([]string{"on"}, &strings.Builder{}); err == nil {
+		if err := run([]string{"on"}, &strings.Builder{}, io.Discard); err == nil {
 			t.Errorf("package.json %q: want error", content)
 		}
 		if got := readFile(t, fileName); got != content {

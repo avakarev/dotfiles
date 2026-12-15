@@ -34,9 +34,14 @@ type Project struct {
 	Hours float64
 }
 
-func main() { cli.Exit("distro", run(os.Stdin, os.Stdout, time.Now())) }
+var errUsage = cli.Usage("distro")
 
-func run(r io.Reader, w io.Writer, now time.Time) error {
+func main() { cli.Exit("distro", run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, time.Now())) }
+
+func run(args []string, r io.Reader, w, stderr io.Writer, now time.Time) error {
+	if err := parseArgs(args, stderr); err != nil {
+		return err
+	}
 	in := bufio.NewReader(r)
 
 	// 1. Inputs
@@ -111,6 +116,20 @@ func run(r io.Reader, w io.Writer, now time.Time) error {
 
 	_, err = io.WriteString(w, b.String())
 	return err
+}
+
+// parseArgs checks the command line, which takes no arguments since all
+// input is read from stdin. Flag errors and -h are reported to stderr by the
+// flag package.
+func parseArgs(args []string, stderr io.Writer) error {
+	flags := cli.FlagSet("distro", stderr, errUsage)
+	if err := cli.Parse(flags, args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errUsage
+	}
+	return nil
 }
 
 // ask writes prompt to w and reads one line of input. A missing final

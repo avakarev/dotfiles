@@ -465,18 +465,20 @@ func fmtOffset(d time.Duration) string {
 var errUsage = cli.Usage("glci <job-log-file | ->")
 
 func main() {
-	cli.Exit("glci", run(os.Args[1:], os.Stdin, os.Stdout, term.ColorEnabled(os.Stdout)))
+	cli.Exit("glci", run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, term.ColorEnabled(os.Stdout)))
 }
 
-// run analyzes the log file named by args[0], or stdin when it is "-".
-func run(args []string, stdin io.Reader, w io.Writer, color bool) error {
-	if len(args) != 1 {
-		return errUsage
+// run analyzes the log file named on the command line, or stdin when it is
+// "-".
+func run(args []string, stdin io.Reader, w, stderr io.Writer, color bool) error {
+	name, err := parseArgs(args, stderr)
+	if err != nil {
+		return err
 	}
 
 	r := stdin
-	if args[0] != "-" {
-		f, err := os.Open(args[0]) // #nosec G304 G703 -- reading the user-selected log file is the point
+	if name != "-" {
+		f, err := os.Open(name) // #nosec G304 G703 -- reading the user-selected log file is the point
 		if err != nil {
 			return err
 		}
@@ -493,4 +495,18 @@ func run(args []string, stdin io.Reader, w io.Writer, color bool) error {
 	}
 
 	return render(w, j, color)
+}
+
+// parseArgs returns the log file name from the command line, "-" for stdin.
+// Flag errors and -h are reported to stderr by the flag package; a file
+// name starting with "-" can be passed after "--".
+func parseArgs(args []string, stderr io.Writer) (string, error) {
+	flags := cli.FlagSet("glci", stderr, errUsage)
+	if err := cli.Parse(flags, args); err != nil {
+		return "", err
+	}
+	if flags.NArg() != 1 {
+		return "", errUsage
+	}
+	return flags.Arg(0), nil
 }

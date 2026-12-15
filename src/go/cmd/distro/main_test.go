@@ -1,11 +1,16 @@
 package main
 
 import (
+	"errors"
+	"flag"
+	"io"
 	"math"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 )
 
 func TestDistribute(t *testing.T) {
@@ -128,7 +133,7 @@ func TestRun(t *testing.T) {
 	in := strings.NewReader("2027-02\nCode:16, Meet:3\n1") // final newline is optional
 
 	var out strings.Builder
-	if err := run(in, &out, now); err != nil {
+	if err := run(nil, in, &out, io.Discard, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -158,8 +163,34 @@ func TestRunErrors(t *testing.T) {
 		"\nCode:4\n32\n", // day out of range
 		"",               // EOF before any project
 	} {
-		if err := run(strings.NewReader(in), &strings.Builder{}, now); err == nil {
+		if err := run(nil, strings.NewReader(in), &strings.Builder{}, io.Discard, now); err == nil {
 			t.Errorf("run(%q): want error", in)
 		}
+	}
+}
+
+func TestParseArgs(t *testing.T) {
+	if err := parseArgs(nil, io.Discard); err != nil {
+		t.Errorf("parseArgs(nil): err = %v, want nil", err)
+	}
+
+	for _, tt := range []struct {
+		args []string
+		want error
+	}{
+		{[]string{"-h"}, flag.ErrHelp},
+		{[]string{"--help"}, flag.ErrHelp},
+		{[]string{"-bogus"}, cli.ErrFlags},
+		{[]string{"12"}, errUsage}, // the month is asked for, not an argument
+	} {
+		if err := parseArgs(tt.args, io.Discard); !errors.Is(err, tt.want) {
+			t.Errorf("parseArgs(%q): err = %v, want %v", tt.args, err, tt.want)
+		}
+	}
+
+	// -h must not start asking questions.
+	var out strings.Builder
+	if err := run([]string{"-h"}, strings.NewReader("12\nCode:1\n\n"), &out, io.Discard, time.Now()); !errors.Is(err, flag.ErrHelp) || out.Len() != 0 {
+		t.Errorf("run(-h): err = %v, output %q; want flag.ErrHelp and no output", err, out.String())
 	}
 }

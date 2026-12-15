@@ -2,12 +2,16 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/avakarev/dotfiles/src/go/internal/cli"
 )
 
 var base = time.Date(2026, time.November, 6, 9, 56, 0, 0, time.UTC)
@@ -203,9 +207,40 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
+func TestParseArgs(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"job.log"}, "job.log"},
+		{[]string{"-"}, "-"}, // stdin, not a flag
+		{[]string{"--", "-job.log"}, "-job.log"},
+	} {
+		got, err := parseArgs(tt.args, io.Discard)
+		if err != nil || got != tt.want {
+			t.Errorf("parseArgs(%q) = %q, %v; want %q", tt.args, got, err, tt.want)
+		}
+	}
+
+	for _, tt := range []struct {
+		args []string
+		want error
+	}{
+		{[]string{"-h"}, flag.ErrHelp},
+		{[]string{"--help"}, flag.ErrHelp},
+		{[]string{"-bogus"}, cli.ErrFlags},
+		{nil, errUsage},
+		{[]string{"a", "b"}, errUsage},
+	} {
+		if _, err := parseArgs(tt.args, io.Discard); !errors.Is(err, tt.want) {
+			t.Errorf("parseArgs(%q): err = %v, want %v", tt.args, err, tt.want)
+		}
+	}
+}
+
 func TestRun(t *testing.T) {
 	var out strings.Builder
-	if err := run([]string{"-"}, strings.NewReader(timestampedLog()), &out, false); err != nil {
+	if err := run([]string{"-"}, strings.NewReader(timestampedLog()), &out, io.Discard, false); err != nil {
 		t.Fatal(err)
 	}
 	s := out.String()
@@ -230,7 +265,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fromFile strings.Builder
-	if err := run([]string{path}, nil, &fromFile, false); err != nil {
+	if err := run([]string{path}, nil, &fromFile, io.Discard, false); err != nil {
 		t.Fatal(err)
 	}
 	if fromFile.String() != s {
@@ -240,14 +275,14 @@ func TestRun(t *testing.T) {
 
 func TestRunErrors(t *testing.T) {
 	for _, args := range [][]string{nil, {"a", "b"}} {
-		if err := run(args, nil, &strings.Builder{}, false); !errors.Is(err, errUsage) {
+		if err := run(args, nil, &strings.Builder{}, io.Discard, false); !errors.Is(err, errUsage) {
 			t.Errorf("run(%q): err = %v, want usage error", args, err)
 		}
 	}
-	if err := run([]string{filepath.Join(t.TempDir(), "missing.log")}, nil, &strings.Builder{}, false); !errors.Is(err, os.ErrNotExist) {
+	if err := run([]string{filepath.Join(t.TempDir(), "missing.log")}, nil, &strings.Builder{}, io.Discard, false); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("missing file: err = %v", err)
 	}
-	if err := run([]string{"-"}, strings.NewReader("just some text\n"), &strings.Builder{}, false); err == nil {
+	if err := run([]string{"-"}, strings.NewReader("just some text\n"), &strings.Builder{}, io.Discard, false); err == nil {
 		t.Error("not a job log: want error")
 	}
 }
