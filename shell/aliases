@@ -104,6 +104,9 @@ alias tree="tree -aF -I '.git|node_modules|.DS_Store'"
 alias ytmp3="yt-dlp -t mp3 --audio-quality 0 -o '%(title)s.%(ext)s'"
 alias ytmp4="yt-dlp -t mp4"
 
+# Closes the session opened by ~/.shell/scripts/tssh, with all its panes.
+alias tsshkill="tmux kill-session -t tssh"
+
 # Terraform
 alias tf="terraform"
 alias tfapply="terraform apply"

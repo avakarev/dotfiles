@@ -3,7 +3,8 @@
 # typing sent to all of them (Prefix + S toggles that), e.g. to update the
 # dotfiles on every machine at once. Reattaches when the session is already
 # running. A pane whose ssh fails stays open with the error, so you can see
-# which host didn't connect. Close it all with `tmux kill-session -t tssh`.
+# which host didn't connect. Close it all with `tsshkill` (an alias for
+# `tmux kill-session -t tssh`).
 #
 # Usage: tssh host...
 
