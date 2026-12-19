@@ -81,8 +81,6 @@ esac
 if command -v vim >/dev/null 2>&1; then
     alias vi="vim"
 fi
-alias view="vim -u $HOME/.vimpagerrc"
-alias vmore="vim -u $HOME/.vimpagerrc -"
 
 # Go
 alias gout="go list -u -m -f '{{if and .Update (not .Indirect)}}{{.Path}}: {{.Version}} => {{.Update.Version}}{{end}}' all"
